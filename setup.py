@@ -38,9 +38,13 @@ setup(
         "numpy>=1.21.0",
         "pandas>=1.3.0",
         "pyyaml>=5.4",
+        "matplotlib>=3.5.0",
+        "scipy>=1.7.0",
+        "seaborn>=0.11.0",
+        "pysam>=0.19.0",
+        "intervaltree>=3.1.0",
     ],
     extras_require={
-        "motif": ["pysam>=0.19.0"],
         "conservation": ["parasail>=1.3.0"],
         "visualization": [
             "matplotlib>=3.5.0",

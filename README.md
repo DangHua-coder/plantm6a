@@ -83,33 +83,35 @@ PlantM6A Analysis Modules
 ### Requirements
 
 - Python ≥ 3.8
-- For motif analysis: `samtools` (for indexed FASTA) and `pysam`
-- For conservation analysis: `parasail` (or Biopython as fallback)
-- For metagene/EJC/visualization: `bedtools` on `PATH`, `matplotlib`, `scipy`, `seaborn`
+- Core dependencies (auto-installed): `numpy`, `pandas`, `pyyaml`, `matplotlib`, `scipy`, `seaborn`, `pysam`, `intervaltree`
+- For conservation analysis: `parasail` (optional; Biopython can be used as fallback)
+- For metagene/EJC analysis: `bedtools` on `PATH`
 - For the integrated orthology workflow: `gffread` and `OrthoFinder` on `PATH`
 
-### Install from source (recommended for development)
+### Install from source (recommended)
 
 ```bash
 git clone https://github.com/DangHua-coder/plantm6a.git
 cd plantm6a
 
-# Core install (stats, batch, diff-m6a, EJC, orthology)
+# Standard install (includes stats, batch, motif, diff-m6a, metagene, EJC, visualization)
 pip install -e .
 
-# Install all optional dependencies for the full toolkit
+# Add conservation analysis support (requires parasail for fast sequence alignment)
+pip install -e ".[conservation]"
+
+# Full install (all features including scikit-learn for motif clustering)
 pip install -e ".[full]"
 ```
 
-### Install by feature group
+### Install optional extras
 
 ```bash
-pip install -e ".[motif]"          # motif, annotate-sites
-pip install -e ".[conservation]"   # conserve-pair, extract-orthologs
-pip install -e ".[visualization]"  # metagene-plot, ejc-plot, plot-chord
-pip install -e ".[diff]"           # diff-m6a (includes intervaltree)
-pip install -e ".[dev]"            # pytest + coverage
+pip install -e ".[conservation]"   # parasail for conserve-pair
+pip install -e ".[dev]"            # pytest + coverage for development
 ```
+
+**Note:** Starting from version 0.1.0, most analysis modules are included in the base install. Only conservation (parasail) and advanced motif clustering (scikit-learn) remain optional.
 
 ### Verify installation
 
