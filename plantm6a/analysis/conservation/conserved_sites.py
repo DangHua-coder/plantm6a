@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 from collections import defaultdict
 
+from ...utils.sequence_utils import sanitize_transcript_id
+
 try:
     import parasail
     USE_PARASAIL = True
@@ -99,11 +101,24 @@ def parse_gff3_attrs(attrs):
     return parsed
 
 
-def parse_annotation(annot_path, fmt='gtf'):
-    """解析GTF或GFF3"""
+def parse_annotation(annot_path, fmt='gtf', sanitize_ids=False):
+    """解析GTF或GFF3
+
+    Args:
+        annot_path: 注释文件路径（GTF 或 GFF3）
+        fmt: 'gtf' 或 'gff'
+        sanitize_ids: 若为 True，将转录本/基因 ID 中的 ':' 替换为 '_'，
+            以匹配 OrthoFinder 改写过的 ID（见 sanitize_transcript_id）。
+            与 OrthoFinder 衍生的同源表做连接时必须开启，否则冒号式 ID
+            的注释（如 Ensembl 高粱 transcript:EER90453）会完全匹配不上。
+            默认 False 以保持其他调用方的输出不变。
+    """
     models = {}
     transcript_to_gene = {}
     transcript_to_name = {}
+
+    def _norm(value):
+        return sanitize_transcript_id(value) if sanitize_ids else value
 
     with open(annot_path) as f:
         for line in f:
@@ -121,23 +136,23 @@ def parse_annotation(annot_path, fmt='gtf'):
 
             if fmt == 'gtf':
                 attr = parse_gtf_attrs(attrs)
-                tid = attr.get('transcript_id')
-                gene_id = attr.get('gene_id') or tid
-                gene_name = attr.get('gene_name') or attr.get('gene') or attr.get('gene_symbol') or gene_id
+                tid = _norm(attr.get('transcript_id'))
+                gene_id = _norm(attr.get('gene_id')) or tid
+                gene_name = _norm(attr.get('gene_name') or attr.get('gene') or attr.get('gene_symbol')) or gene_id
             else:
                 attr = parse_gff3_attrs(attrs)
                 if feat in ('mRNA', 'transcript'):
-                    tid = attr.get('ID') or attr.get('transcript_id')
-                    gene_id = attr.get('Parent') or attr.get('gene_id') or attr.get('gene') or tid
-                    gene_name = attr.get('Name') or attr.get('gene_name') or gene_id
+                    tid = _norm(attr.get('ID') or attr.get('transcript_id'))
+                    gene_id = _norm(attr.get('Parent') or attr.get('gene_id') or attr.get('gene')) or tid
+                    gene_name = _norm(attr.get('Name') or attr.get('gene_name')) or gene_id
                     if tid:
                         transcript_to_gene[tid] = gene_id
                         transcript_to_name[tid] = gene_name
                     continue
-                parent = attr.get('Parent', '').split(',')[0] if attr.get('Parent') else None
-                tid = attr.get('transcript_id') or parent or attr.get('ID')
-                gene_id = attr.get('gene_id') or attr.get('gene') or transcript_to_gene.get(tid) or tid
-                gene_name = attr.get('Name') or attr.get('gene_name') or transcript_to_name.get(tid) or gene_id
+                parent = _norm(attr.get('Parent', '').split(',')[0]) if attr.get('Parent') else None
+                tid = _norm(attr.get('transcript_id')) or parent or _norm(attr.get('ID'))
+                gene_id = _norm(attr.get('gene_id') or attr.get('gene')) or transcript_to_gene.get(tid) or tid
+                gene_name = _norm(attr.get('Name') or attr.get('gene_name')) or transcript_to_name.get(tid) or gene_id
 
             if feat not in ('exon', 'CDS') or not tid:
                 continue
@@ -516,13 +531,15 @@ def analyze_species_pair(
         log.info(f"{'='*60}")
         log.info(f"处理 {spA} vs {spB}")
 
+    # ortholog_file 来自 OrthoFinder，其 ID 已被改写（':' -> '_'）。
+    # 注释侧必须做同样的归一化，否则冒号式 ID 的物种无法匹配。
     if verbose:
         log.info(f"  [{spA}] 解析注释...")
-    modelsA = parse_annotation(annot_A, fmt_A)
+    modelsA = parse_annotation(annot_A, fmt_A, sanitize_ids=True)
 
     if verbose:
         log.info(f"  [{spB}] 解析注释...")
-    modelsB = parse_annotation(annot_B, fmt_B)
+    modelsB = parse_annotation(annot_B, fmt_B, sanitize_ids=True)
 
     if verbose:
         log.info(f"  [{spA}] 映射m6A...")

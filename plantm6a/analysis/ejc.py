@@ -27,12 +27,11 @@ DEFAULT_EJC_SPECIES_MAP = {
 class ExonJunctionTripletAnalyzer:
     """Analyze m6A enrichment around exon-junction-exon triplets."""
 
-    def __init__(self, window_size=10, upstream_range=500, downstream_range=500, max_range=2000, smooth_zero=False):
+    def __init__(self, window_size=10, upstream_range=500, downstream_range=500, max_range=2000):
         self.window_size = window_size
         self.upstream_range = upstream_range
         self.downstream_range = downstream_range
         self.max_range = max_range
-        self.smooth_zero = smooth_zero
         self.internal_m6a = defaultdict(int)
         self.internal_coverage = defaultdict(int)
         self.last_m6a = defaultdict(int)
@@ -159,7 +158,6 @@ class ExonJunctionTripletAnalyzer:
     def analyze(self, bed12_file, bed6_file):
         print(f"Analyzing junctions from {bed12_file}...", file=sys.stderr)
         print(f"Window size: {self.window_size} bp", file=sys.stderr)
-        print(f"Smooth zero: {self.smooth_zero}", file=sys.stderr)
         m6a_dict = self.load_m6a_sites(bed6_file)
 
         with open(bed12_file) as f:
@@ -196,26 +194,8 @@ class ExonJunctionTripletAnalyzer:
         print(f"Last junctions: {self.stats['last_junctions']}", file=sys.stderr)
         print("=" * 60 + "\n", file=sys.stderr)
 
-    def smooth_bin_zero(self, m6a_dict, coverage_dict, label=""):
-        if -1 in coverage_dict and 1 in coverage_dict:
-            m6a_m1 = m6a_dict.get(-1, 0)
-            m6a_p1 = m6a_dict.get(1, 0)
-            cov_m1 = coverage_dict.get(-1, 0)
-            cov_p1 = coverage_dict.get(1, 0)
-            orig_m6a = m6a_dict.get(0, 0)
-            orig_cov = coverage_dict.get(0, 0)
-            m6a_dict[0] = round((m6a_m1 + m6a_p1) / 2)
-            coverage_dict[0] = (cov_m1 + cov_p1) / 2
-            orig_like = orig_m6a / orig_cov if orig_cov > 0 else 0
-            new_like = m6a_dict[0] / coverage_dict[0] if coverage_dict[0] > 0 else 0
-            print(f"  Smoothed bin 0 ({label}):", file=sys.stderr)
-            print(f"    m6a_level:      {orig_m6a:>10} → {m6a_dict[0]:>10}", file=sys.stderr)
-            print(f"    coverage:       {orig_cov:>10.1f} → {coverage_dict[0]:>10.1f}", file=sys.stderr)
-            print(f"    likelihood:     {orig_like:>10.4f} → {new_like:>10.4f}", file=sys.stderr)
 
     def calculate_metrics(self, m6a_dict, coverage_dict, label=""):
-        if self.smooth_zero:
-            self.smooth_bin_zero(m6a_dict, coverage_dict, label)
         results = []
         all_bins = sorted(set(list(m6a_dict.keys()) + list(coverage_dict.keys())))
         for bin_idx in all_bins:
@@ -273,12 +253,11 @@ class ExonJunctionTripletAnalyzer:
                 )
 
 
-def run_ejc_triplet(annotation_bed12, m6a_bed6, output_prefix, window_size=10, upstream_range=500, downstream_range=500, smooth_zero=False):
+def run_ejc_triplet(annotation_bed12, m6a_bed6, output_prefix, window_size=10, upstream_range=500, downstream_range=500):
     analyzer = ExonJunctionTripletAnalyzer(
         window_size=window_size,
         upstream_range=upstream_range,
         downstream_range=downstream_range,
-        smooth_zero=smooth_zero,
     )
     analyzer.analyze(annotation_bed12, m6a_bed6)
     internal_file, last_file = analyzer.write_output(output_prefix)
@@ -319,6 +298,32 @@ def _prepare_ejc_plot_data(path, x_limit=1000):
     return data
 
 
+def _smooth_plot_line(y_values, line_method="smooth", smooth_window=21, smooth_polyorder=2, upper_bound=None):
+    np = __import__("numpy")
+    y = np.asarray(y_values, dtype=float)
+    if line_method == "raw" or len(y) < 5:
+        return y
+    window = int(smooth_window)
+    if window % 2 == 0:
+        window += 1
+    window = min(window, len(y) if len(y) % 2 == 1 else len(y) - 1)
+    min_window = smooth_polyorder + 3 if (smooth_polyorder + 3) % 2 == 1 else smooth_polyorder + 4
+    if window < min_window:
+        return y
+    try:
+        from scipy.signal import savgol_filter
+
+        smoothed = savgol_filter(y, window_length=window, polyorder=smooth_polyorder)
+    except Exception:
+        pad = window // 2
+        padded = np.pad(y, (pad, pad), mode="edge")
+        kernel = np.ones(window) / window
+        smoothed = np.convolve(padded, kernel, mode="valid")
+    if upper_bound is None:
+        return np.clip(smoothed, 0, None)
+    return np.clip(smoothed, 0, upper_bound)
+
+
 def _style_ejc_axis(ax, title, ylabel, x_limit):
     ax.axvline(x=0, linestyle="--", color="black", linewidth=0.5)
     ax.set_xlim(-x_limit, x_limit)
@@ -334,22 +339,24 @@ def _style_ejc_axis(ax, title, ylabel, x_limit):
         spine.set_color("black")
 
 
-def _plot_level_panel(ax, data, species_name, junction_label, color, x_limit):
-    ax.plot(data["distance_from_junction"], data["m6a_level"], color=color, linewidth=0.8)
+def _plot_level_panel(ax, data, species_name, junction_label, color, x_limit, line_method="smooth", smooth_window=21):
+    x = data["distance_from_junction"].to_numpy(dtype=float)
+    y = _smooth_plot_line(data["m6a_level"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window)
+    ax.plot(x, y, color=color, linewidth=0.8)
     _style_ejc_axis(ax, f"{species_name} - {junction_label} Junctions", "m6A level", x_limit)
 
 
-def _plot_likelihood_panel(ax, data, species_name, junction_label, color, fill, x_limit):
+def _plot_likelihood_panel(ax, data, species_name, junction_label, color, fill, x_limit, line_method="smooth", smooth_window=21):
     x = data["distance_from_junction"].to_numpy(dtype=float)
-    lower = data["ci_lower"].to_numpy(dtype=float)
-    upper = data["ci_upper"].to_numpy(dtype=float)
-    y = data["m6a_likelihood"].to_numpy(dtype=float)
+    lower = _smooth_plot_line(data["ci_lower"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window, upper_bound=1)
+    upper = _smooth_plot_line(data["ci_upper"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window, upper_bound=1)
+    y = _smooth_plot_line(data["m6a_likelihood"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window, upper_bound=1)
     ax.fill_between(x, lower, upper, color=fill, alpha=0.3, linewidth=0)
     ax.plot(x, y, color=color, linewidth=0.8)
     _style_ejc_axis(ax, f"{species_name} - {junction_label} Junctions", "m6A likelihood", x_limit)
 
 
-def plot_ejc_triplet(internal_file, last_file, species_name, output_dir=".", x_limit=1000):
+def plot_ejc_triplet(internal_file, last_file, species_name, output_dir=".", x_limit=1000, line_method="smooth", smooth_window=21):
     """Draw EJC triplet SVG figures matching the legacy visualize_triplet.R outputs."""
     import matplotlib.pyplot as plt
     import pandas as pd
@@ -363,8 +370,8 @@ def plot_ejc_triplet(internal_file, last_file, species_name, output_dir=".", x_l
     plt.style.use("seaborn-v0_8-whitegrid")
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 5))
-    _plot_level_panel(axes[0], internal_data, species_name, "Internal", "#2C3E50", x_limit)
-    _plot_level_panel(axes[1], last_data, species_name, "Last", "#E74C3C", x_limit)
+    _plot_level_panel(axes[0], internal_data, species_name, "Internal", "#2C3E50", x_limit, line_method=line_method, smooth_window=smooth_window)
+    _plot_level_panel(axes[1], last_data, species_name, "Last", "#E74C3C", x_limit, line_method=line_method, smooth_window=smooth_window)
     fig.suptitle(f"{species_name} - m6A Level at Junctions", fontsize=14, fontweight="bold")
     fig.tight_layout()
     path = output_dir / f"{species_name}_junction_m6a_level.svg"
@@ -373,8 +380,8 @@ def plot_ejc_triplet(internal_file, last_file, species_name, output_dir=".", x_l
     plt.close(fig)
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 5))
-    _plot_likelihood_panel(axes[0], internal_data, species_name, "Internal", "#2C3E50", "#3498DB", x_limit)
-    _plot_likelihood_panel(axes[1], last_data, species_name, "Last", "#E74C3C", "#E67E22", x_limit)
+    _plot_likelihood_panel(axes[0], internal_data, species_name, "Internal", "#2C3E50", "#3498DB", x_limit, line_method=line_method, smooth_window=smooth_window)
+    _plot_likelihood_panel(axes[1], last_data, species_name, "Last", "#E74C3C", "#E67E22", x_limit, line_method=line_method, smooth_window=smooth_window)
     fig.suptitle(f"{species_name} - m6A Likelihood at Junctions", fontsize=14, fontweight="bold")
     fig.tight_layout()
     path = output_dir / f"{species_name}_junction_m6a_likelihood.svg"
@@ -383,10 +390,10 @@ def plot_ejc_triplet(internal_file, last_file, species_name, output_dir=".", x_l
     plt.close(fig)
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 10))
-    _plot_level_panel(axes[0, 0], internal_data, species_name, "Internal", "#2C3E50", x_limit)
-    _plot_level_panel(axes[0, 1], last_data, species_name, "Last", "#E74C3C", x_limit)
-    _plot_likelihood_panel(axes[1, 0], internal_data, species_name, "Internal", "#2C3E50", "#3498DB", x_limit)
-    _plot_likelihood_panel(axes[1, 1], last_data, species_name, "Last", "#E74C3C", "#E67E22", x_limit)
+    _plot_level_panel(axes[0, 0], internal_data, species_name, "Internal", "#2C3E50", x_limit, line_method=line_method, smooth_window=smooth_window)
+    _plot_level_panel(axes[0, 1], last_data, species_name, "Last", "#E74C3C", x_limit, line_method=line_method, smooth_window=smooth_window)
+    _plot_likelihood_panel(axes[1, 0], internal_data, species_name, "Internal", "#2C3E50", "#3498DB", x_limit, line_method=line_method, smooth_window=smooth_window)
+    _plot_likelihood_panel(axes[1, 1], last_data, species_name, "Last", "#E74C3C", "#E67E22", x_limit, line_method=line_method, smooth_window=smooth_window)
     fig.suptitle(f"{species_name} - Junction m6A Analysis", fontsize=16, fontweight="bold")
     fig.tight_layout()
     path = output_dir / f"{species_name}_junction_combined.svg"
@@ -401,7 +408,9 @@ def plot_ejc_triplet(internal_file, last_file, species_name, output_dir=".", x_l
     fig, ax = plt.subplots(figsize=(8, 6))
     for label, color in [("Internal", "#3498DB"), ("Last", "#E74C3C")]:
         subset = combined_level[combined_level["type"] == label]
-        ax.plot(subset["distance_from_junction"], subset["m6a_level"], color=color, linewidth=1, label=label)
+        x = subset["distance_from_junction"].to_numpy(dtype=float)
+        y = _smooth_plot_line(subset["m6a_level"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window)
+        ax.plot(x, y, color=color, linewidth=1, label=label)
     _style_ejc_axis(ax, f"{species_name} - m6A Level Comparison", "m6A level", x_limit)
     ax.legend(title="Junction Type", loc="upper center", bbox_to_anchor=(0.5, 1.12), ncol=2)
     fig.tight_layout()
@@ -418,9 +427,9 @@ def plot_ejc_triplet(internal_file, last_file, species_name, output_dir=".", x_l
     for label, color in [("Internal", "#3498DB"), ("Last", "#E74C3C")]:
         subset = combined_likelihood[combined_likelihood["type"] == label]
         x = subset["distance_from_junction"].to_numpy(dtype=float)
-        lower = subset["ci_lower"].to_numpy(dtype=float)
-        upper = subset["ci_upper"].to_numpy(dtype=float)
-        y = subset["m6a_likelihood"].to_numpy(dtype=float)
+        lower = _smooth_plot_line(subset["ci_lower"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window, upper_bound=1)
+        upper = _smooth_plot_line(subset["ci_upper"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window, upper_bound=1)
+        y = _smooth_plot_line(subset["m6a_likelihood"].to_numpy(dtype=float), line_method=line_method, smooth_window=smooth_window, upper_bound=1)
         ax.fill_between(x, lower, upper, color=color, alpha=0.2, linewidth=0)
         ax.plot(x, y, color=color, linewidth=1, label=label)
     _style_ejc_axis(ax, f"{species_name} - m6A Likelihood Comparison", "m6A likelihood", x_limit)
@@ -443,7 +452,6 @@ def run_ejc_batch(
     window_size=50,
     upstream_range=500,
     downstream_range=500,
-    smooth_zero=True,
     strict=False,
 ):
     species_map = species_map or DEFAULT_EJC_SPECIES_MAP
@@ -481,7 +489,6 @@ def run_ejc_batch(
             window_size=window_size,
             upstream_range=upstream_range,
             downstream_range=downstream_range,
-            smooth_zero=smooth_zero,
         )
         result.update({"status": "completed", "annotation": str(bed12_path), "m6a": str(bed6_path)})
         results[sp] = result

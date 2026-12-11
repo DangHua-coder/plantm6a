@@ -1,0 +1,45 @@
+# PlantM6A integrated orthology workflow example.
+# Paths are resolved relative to this manifest.
+project:
+  name: cross_species_m6a
+  output_dir: results/orthology
+
+tools:
+  gffread: gffread
+  orthofinder: orthofinder
+  threads: 16
+  analysis_threads: 16
+
+orthology:
+  min_aa: 30
+  search_method: diamond
+  extra_args: []
+
+samples:
+  # Multiple m6A samples can share one taxon-level OrthoFinder proteome.
+  - sample: moss_female
+    canonical_species: Physcomitrium_patens
+    genome: data/moss.fa
+    annotation: data/moss.gff3
+    annotation_fmt: gff
+    bed6: data/moss_female.bed6
+  - sample: moss_male
+    canonical_species: Physcomitrium_patens
+    genome: data/moss.fa
+    annotation: data/moss.gff3
+    annotation_fmt: gff
+    bed6: data/moss_male.bed6
+  - sample: arabidopsis
+    canonical_species: Arabidopsis_thaliana
+    genome: data/arabidopsis.fa
+    annotation: data/arabidopsis.gtf
+    annotation_fmt: gtf
+    bed6: data/arabidopsis.bed6
+
+conservation:
+  include_inparalogs: false
+  pairs:
+    - sample_a: moss_female
+      sample_b: arabidopsis
+    - sample_a: moss_male
+      sample_b: arabidopsis

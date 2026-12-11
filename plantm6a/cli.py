@@ -142,6 +142,46 @@ def run_summarize_conservation(args):
     summarize_conserved_m6a(args.conserved_dir, args.output_dir, verbose=True)
 
 
+def run_orthology_prepare(args):
+    from plantm6a.analysis.orthology.workflow import prepare_workflow
+
+    prepare_workflow(
+        args.manifest,
+        args.output_dir,
+        gffread=args.gffread,
+        min_aa=args.min_aa,
+        resume=args.resume,
+    )
+
+
+def run_orthology_run(args):
+    from plantm6a.analysis.orthology.workflow import run_workflow
+
+    run_workflow(
+        args.manifest,
+        args.output_dir,
+        orthofinder=args.orthofinder,
+        gffread=args.gffread,
+        threads=args.threads,
+        analysis_threads=args.analysis_threads,
+        search_method=args.search_method,
+        resume=args.resume,
+        run_conservation=not args.skip_conservation,
+    )
+
+
+def run_orthology_validate(args):
+    from plantm6a.analysis.orthology.workflow import validate_workflow
+
+    validate_workflow(args.manifest, args.output_dir)
+
+
+def run_orthology_plot_tree(args):
+    from plantm6a.analysis.orthology.species_tree import plot_species_tree
+
+    plot_species_tree(args.input, args.output_dir)
+
+
 def run_plot_chord(args):
     plot_chord = _require_import(
         lambda: __import__(
@@ -184,7 +224,14 @@ def run_metagene_plot(args):
         ).plot_metagene,
         "plantm6a[visualization]",
     )
-    plot_metagene(args.input, args.output_dir, args.labels, adjust=args.adjust)
+    plot_metagene(
+        args.input,
+        args.output_dir,
+        args.labels,
+        adjust=args.adjust,
+        line_method=args.line_method,
+        smooth_window=args.smooth_window,
+    )
 
 
 def run_ejc_triplet(args):
@@ -201,7 +248,6 @@ def run_ejc_triplet(args):
         window_size=args.window,
         upstream_range=args.upstream,
         downstream_range=args.downstream,
-        smooth_zero=args.smooth_zero,
     )
 
 
@@ -224,7 +270,6 @@ def run_ejc_batch(args):
         window_size=args.window,
         upstream_range=args.upstream,
         downstream_range=args.downstream,
-        smooth_zero=args.smooth_zero,
         strict=args.strict,
     )
     if args.summary:
@@ -261,6 +306,8 @@ def run_ejc_plot(args):
         species_name=args.species_name,
         output_dir=args.output_dir,
         x_limit=args.x_limit,
+        line_method=args.line_method,
+        smooth_window=args.smooth_window,
     )
 
 
@@ -387,6 +434,39 @@ def build_parser():
     summarize_parser.add_argument("--output-dir", required=True, help="Summary output directory")
     summarize_parser.set_defaults(func=run_summarize_conservation)
 
+    orthology_parser = subparsers.add_parser("orthology", help="Prepare proteomes and run OrthoFinder")
+    orthology_subparsers = orthology_parser.add_subparsers(dest="orthology_command", required=True)
+
+    prepare_parser = orthology_subparsers.add_parser("prepare", help="Prepare one longest protein per gene")
+    prepare_parser.add_argument("--manifest", required=True, help="YAML or TSV species manifest")
+    prepare_parser.add_argument("--output-dir", required=True, help="Orthology workflow output directory")
+    prepare_parser.add_argument("--gffread", help="Path to gffread")
+    prepare_parser.add_argument("--min-aa", type=int, help="Minimum protein length")
+    prepare_parser.add_argument("--resume", action="store_true", help="Resume matching preparation state")
+    prepare_parser.set_defaults(func=run_orthology_prepare)
+
+    run_orthology_parser = orthology_subparsers.add_parser("run", help="Run the integrated orthology workflow")
+    run_orthology_parser.add_argument("--manifest", required=True, help="YAML or TSV species manifest")
+    run_orthology_parser.add_argument("--output-dir", required=True, help="Orthology workflow output directory")
+    run_orthology_parser.add_argument("--orthofinder", help="Path to orthofinder")
+    run_orthology_parser.add_argument("--gffread", help="Path to gffread")
+    run_orthology_parser.add_argument("--threads", type=int, help="OrthoFinder search threads")
+    run_orthology_parser.add_argument("--analysis-threads", type=int, help="OrthoFinder analysis threads")
+    run_orthology_parser.add_argument("--search-method", choices=["diamond", "blast", "mmseqs"], help="OrthoFinder search method")
+    run_orthology_parser.add_argument("--resume", action="store_true", help="Resume matching workflow state")
+    run_orthology_parser.add_argument("--skip-conservation", action="store_true", help="Do not run manifest-defined conservation pairs")
+    run_orthology_parser.set_defaults(func=run_orthology_run)
+
+    validate_orthology_parser = orthology_subparsers.add_parser("validate", help="Validate prepared proteomes and OrthoFinder results")
+    validate_orthology_parser.add_argument("--manifest", required=True, help="YAML or TSV species manifest")
+    validate_orthology_parser.add_argument("--output-dir", required=True, help="Orthology workflow output directory")
+    validate_orthology_parser.set_defaults(func=run_orthology_validate)
+
+    plot_tree_parser = orthology_subparsers.add_parser("plot-tree", help="Plot a Newick species tree as SVG")
+    plot_tree_parser.add_argument("--input", required=True, help="Newick species tree")
+    plot_tree_parser.add_argument("--output-dir", required=True, help="Tree output directory")
+    plot_tree_parser.set_defaults(func=run_orthology_plot_tree)
+
     plot_parser = subparsers.add_parser(
         "plot-chord", help="Plot a chord diagram from pair_region_breakdown.tsv"
     )
@@ -419,6 +499,8 @@ def build_parser():
     metagene_plot_parser.add_argument("--output-dir", required=True, help="Output directory for PDF/PNG/SVG")
     metagene_plot_parser.add_argument("--labels", required=True, help="Sample labels, comma-separated for multiple columns")
     metagene_plot_parser.add_argument("--adjust", type=float, default=0.5, help="KDE bandwidth adjustment")
+    metagene_plot_parser.add_argument("--line-method", choices=["smooth", "raw"], default="smooth", help="Draw geom_smooth-style smoothed lines or original raw lines")
+    metagene_plot_parser.add_argument("--smooth-window", type=int, default=31, help="Odd-number smoothing window for --line-method smooth")
     metagene_plot_parser.set_defaults(func=run_metagene_plot)
 
     ejc_parser = subparsers.add_parser(
@@ -430,7 +512,6 @@ def build_parser():
     ejc_parser.add_argument("--window", "-w", type=int, default=10, help="Window size in bp")
     ejc_parser.add_argument("--upstream", "-u", type=int, default=500, help="Upstream range")
     ejc_parser.add_argument("--downstream", "-d", type=int, default=500, help="Downstream range")
-    ejc_parser.add_argument("--smooth-zero", action="store_true", help="Replace bin 0 with mean of bins -1 and +1")
     ejc_parser.set_defaults(func=run_ejc_triplet)
 
     ejc_batch_parser = subparsers.add_parser(
@@ -444,7 +525,6 @@ def build_parser():
     ejc_batch_parser.add_argument("--window", type=int, default=50, help="Window size in bp")
     ejc_batch_parser.add_argument("--upstream", type=int, default=500, help="Upstream range")
     ejc_batch_parser.add_argument("--downstream", type=int, default=500, help="Downstream range")
-    ejc_batch_parser.add_argument("--smooth-zero", action="store_true", help="Replace bin 0 with mean of bins -1 and +1")
     ejc_batch_parser.add_argument("--strict", action="store_true", help="Fail on missing annotation or m6A file instead of skipping")
     ejc_batch_parser.add_argument("--summary", help="Optional TSV summary output")
     ejc_batch_parser.set_defaults(func=run_ejc_batch)
@@ -457,6 +537,8 @@ def build_parser():
     ejc_plot_parser.add_argument("--species-name", required=True, help="Species label used in titles and output filenames")
     ejc_plot_parser.add_argument("--output-dir", required=True, help="Directory for SVG outputs")
     ejc_plot_parser.add_argument("--x-limit", type=int, default=1000, help="Plot distance range on each side of junction")
+    ejc_plot_parser.add_argument("--line-method", choices=["smooth", "raw"], default="smooth", help="Draw geom_smooth-style smoothed lines or original raw lines")
+    ejc_plot_parser.add_argument("--smooth-window", type=int, default=21, help="Odd-number smoothing window for --line-method smooth")
     ejc_plot_parser.set_defaults(func=run_ejc_plot)
 
     diff_parser = subparsers.add_parser(
@@ -490,6 +572,9 @@ def main(argv=None):
         return 2
     except KeyError as exc:
         print(f"Error: missing expected field {exc}", file=sys.stderr)
+        return 2
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return 2
 
     return 0

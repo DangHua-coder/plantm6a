@@ -4,17 +4,14 @@ Per-site m6A annotation with transcript region and motif information.
 """
 
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
-
-import pysam
 
 from .conservation.conserved_sites import (
     build_position_index,
     genomic_to_transcript_pos,
     parse_annotation,
 )
-from .motif import classify_motif_simple, extract_3mer_motif, extract_sequence_context
 
 OUTPUT_COLUMNS = [
     "site_index",
@@ -180,7 +177,59 @@ def annotate_region(site, models, binned_index, overlap_policy="best"):
     return [best_candidate(site, candidates)]
 
 
+def iter_region_annotations(
+    annotation_path, bed_path, annotation_format="auto", overlap_policy="best"
+):
+    """Yield BED sites paired with transcript-region assignments."""
+    if overlap_policy not in ["best", "all"]:
+        raise ValueError("overlap_policy must be 'best' or 'all'")
+    annotation_path = str(Path(annotation_path).expanduser())
+    bed_path = str(Path(bed_path).expanduser())
+    fmt = infer_annotation_format(annotation_path, annotation_format)
+    models = parse_annotation(annotation_path, fmt=fmt)
+    position_index = build_position_index(models)
+    binned_index = build_binned_index(position_index)
+
+    for site in iter_bed_sites(bed_path):
+        annotations = annotate_region(
+            site, models, binned_index, overlap_policy=overlap_policy
+        )
+        for annotation in annotations:
+            yield site, annotation
+
+
+def summarize_m6a_regions(annotation_path, bed_path, annotation_format="auto"):
+    """Count sites in 5' UTR, CDS, and 3' UTR using one best assignment per site."""
+    region_counts = Counter()
+    total_sites = 0
+    for _, annotation in iter_region_annotations(
+        annotation_path, bed_path, annotation_format=annotation_format
+    ):
+        total_sites += 1
+        region_counts[annotation["region"]] += 1
+
+    transcript_region_sites = sum(region_counts[region] for region in ("5utr", "cds", "3utr"))
+    summary = {
+        "transcript_region_m6A_sites": transcript_region_sites,
+        "transcript_region_site_percentage": (
+            transcript_region_sites / total_sites * 100 if total_sites else 0
+        ),
+    }
+    for region in ("5utr", "cds", "3utr"):
+        count = region_counts[region]
+        summary[f"{region}_m6A_sites"] = count
+        summary[f"{region}_percentage_of_transcript_regions"] = (
+            count / transcript_region_sites * 100 if transcript_region_sites else 0
+        )
+        summary[f"{region}_percentage_of_all_sites"] = (
+            count / total_sites * 100 if total_sites else 0
+        )
+    return summary
+
+
 def annotate_motif(site, genome, assigned_strand, motif_window=2):
+    from .motif import classify_motif_simple, extract_3mer_motif, extract_sequence_context
+
     strand_order = []
     if assigned_strand in ["+", "-"]:
         strand_order.append(assigned_strand)
@@ -238,32 +287,33 @@ def annotate_m6a_sites(
         print(f"Annotation: {annotation_path} ({fmt})")
         print(f"BED: {bed_path}")
 
-    models = parse_annotation(annotation_path, fmt=fmt)
-    position_index = build_position_index(models)
-    binned_index = build_binned_index(position_index)
+    import pysam
 
     rows = []
     genome = pysam.FastaFile(genome_path)
     try:
-        for site in iter_bed_sites(bed_path):
-            annotations = annotate_region(site, models, binned_index, overlap_policy=overlap_policy)
-            for annotation in annotations:
-                motif_strand, motif, motif_type, context, motif_status = annotate_motif(
-                    site, genome, annotation["assigned_strand"], motif_window=motif_window
-                )
-                status = annotation["annotation_status"]
-                if motif_status and status == "annotated":
-                    status = motif_status
-                row = {
-                    **site,
-                    **annotation,
-                    "assigned_strand": motif_strand or annotation["assigned_strand"],
-                    "motif": motif,
-                    "motif_type": motif_type,
-                    "sequence_context": context,
-                    "annotation_status": status,
-                }
-                rows.append(row)
+        for site, annotation in iter_region_annotations(
+            annotation_path,
+            bed_path,
+            annotation_format=fmt,
+            overlap_policy=overlap_policy,
+        ):
+            motif_strand, motif, motif_type, context, motif_status = annotate_motif(
+                site, genome, annotation["assigned_strand"], motif_window=motif_window
+            )
+            status = annotation["annotation_status"]
+            if motif_status and status == "annotated":
+                status = motif_status
+            row = {
+                **site,
+                **annotation,
+                "assigned_strand": motif_strand or annotation["assigned_strand"],
+                "motif": motif,
+                "motif_type": motif_type,
+                "sequence_context": context,
+                "annotation_status": status,
+            }
+            rows.append(row)
     finally:
         genome.close()
 
@@ -278,4 +328,9 @@ def annotate_m6a_sites(
     return rows
 
 
-__all__ = ["annotate_m6a_sites", "OUTPUT_COLUMNS"]
+__all__ = [
+    "annotate_m6a_sites",
+    "iter_region_annotations",
+    "summarize_m6a_regions",
+    "OUTPUT_COLUMNS",
+]

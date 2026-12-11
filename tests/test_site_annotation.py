@@ -65,6 +65,39 @@ def test_annotate_m6a_sites_regions_and_fields(tmp_path):
     assert by_name["noncoding"]["annotation_status"] == "noncoding"
 
 
+def test_summarize_m6a_regions_dual_percentages(tmp_path):
+    from plantm6a.analysis.site_annotation import summarize_m6a_regions
+
+    _, gtf, bed = write_fixture(tmp_path)
+    result = summarize_m6a_regions(str(gtf), str(bed))
+
+    assert result["5utr_m6A_sites"] == 1
+    assert result["cds_m6A_sites"] == 2
+    assert result["3utr_m6A_sites"] == 2
+    assert result["transcript_region_m6A_sites"] == 5
+    assert result["5utr_percentage_of_transcript_regions"] == pytest.approx(20.0)
+    assert result["cds_percentage_of_transcript_regions"] == pytest.approx(40.0)
+    assert result["3utr_percentage_of_transcript_regions"] == pytest.approx(40.0)
+    assert result["5utr_percentage_of_all_sites"] == pytest.approx(12.5)
+    assert result["cds_percentage_of_all_sites"] == pytest.approx(25.0)
+    assert result["3utr_percentage_of_all_sites"] == pytest.approx(25.0)
+    assert result["transcript_region_site_percentage"] == pytest.approx(62.5)
+
+
+def test_summarize_m6a_regions_empty_bed(tmp_path):
+    from plantm6a.analysis.site_annotation import summarize_m6a_regions
+
+    _, gtf, bed = write_fixture(tmp_path)
+    bed.write_text("")
+    result = summarize_m6a_regions(str(gtf), str(bed))
+
+    assert result["transcript_region_m6A_sites"] == 0
+    for region in ("5utr", "cds", "3utr"):
+        assert result[f"{region}_m6A_sites"] == 0
+        assert result[f"{region}_percentage_of_transcript_regions"] == 0
+        assert result[f"{region}_percentage_of_all_sites"] == 0
+
+
 def test_annotate_m6a_sites_writes_tsv(tmp_path):
     pytest.importorskip("pysam")
 

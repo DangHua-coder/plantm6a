@@ -518,7 +518,29 @@ def expand_bin_data(bin_positions, bin_values):
     return np.repeat(bin_positions, counts)
 
 
-def plot_mRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None):
+def smooth_plot_line(y_values, line_method="smooth", smooth_window=31, smooth_polyorder=2):
+    y = np.asarray(y_values, dtype=float)
+    if line_method == "raw" or len(y) < 5:
+        return y
+    window = int(smooth_window)
+    if window % 2 == 0:
+        window += 1
+    window = min(window, len(y) if len(y) % 2 == 1 else len(y) - 1)
+    min_window = smooth_polyorder + 3 if (smooth_polyorder + 3) % 2 == 1 else smooth_polyorder + 4
+    if window < min_window:
+        return y
+    try:
+        from scipy.signal import savgol_filter
+
+        return np.clip(savgol_filter(y, window_length=window, polyorder=smooth_polyorder), 0, None)
+    except Exception:
+        pad = window // 2
+        padded = np.pad(y, (pad, pad), mode="edge")
+        kernel = np.ones(window) / window
+        return np.clip(np.convolve(padded, kernel, mode="valid"), 0, None)
+
+
+def plot_mRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None, line_method="smooth", smooth_window=31):
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
@@ -546,8 +568,9 @@ def plot_mRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None):
         density_data.append((x_density, y_density, label, colors[i % len(colors)]))
 
     for x_density, y_density, label, color in density_data:
-        ax.plot(x_density, y_density, color=color, linewidth=1.5, label=label)
-        ax.fill_between(x_density, y_density, alpha=0.2, color=color)
+        y_plot = smooth_plot_line(y_density, line_method=line_method, smooth_window=smooth_window)
+        ax.plot(x_density, y_plot, color=color, linewidth=1.5, label=label)
+        ax.fill_between(x_density, y_plot, alpha=0.2, color=color)
 
     ax.axvline(x=utr5_end, color="gray", linestyle="dotted", linewidth=1)
     ax.axvline(x=cds_end, color="gray", linestyle="dotted", linewidth=1)
@@ -574,7 +597,7 @@ def plot_mRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None):
     ax.legend(loc="upper right", fontsize=8, framealpha=0.8)
 
 
-def plot_ncRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None):
+def plot_ncRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None, line_method="smooth", smooth_window=31):
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
@@ -600,8 +623,9 @@ def plot_ncRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None):
         density_data.append((x_density, y_density, label, colors[i % len(colors)]))
 
     for x_density, y_density, label, color in density_data:
-        ax.plot(x_density, y_density, color=color, linewidth=1.5, label=label)
-        ax.fill_between(x_density, y_density, alpha=0.2, color=color)
+        y_plot = smooth_plot_line(y_density, line_method=line_method, smooth_window=smooth_window)
+        ax.plot(x_density, y_plot, color=color, linewidth=1.5, label=label)
+        ax.fill_between(x_density, y_plot, alpha=0.2, color=color)
 
     ax.axvline(x=exon_first_end, color="gray", linestyle="dotted", linewidth=1)
     ax.axvline(x=exon_internal_end, color="gray", linestyle="dotted", linewidth=1)
@@ -628,7 +652,7 @@ def plot_ncRNA_metagene(ax, metagene, labels, adjust=0.5, colors=None):
     ax.legend(loc="upper right", fontsize=8, framealpha=0.8)
 
 
-def plot_metagene(bin_file, output_dir, labels, adjust=0.5):
+def plot_metagene(bin_file, output_dir, labels, adjust=0.5, line_method="smooth", smooth_window=31):
     import matplotlib.pyplot as plt
 
     if isinstance(labels, str):
@@ -640,8 +664,8 @@ def plot_metagene(bin_file, output_dir, labels, adjust=0.5):
     plt.rcParams["font.size"] = 10
     plt.rcParams["axes.grid"] = False
     fig, axes = plt.subplots(2, 1, figsize=(4, 6))
-    plot_mRNA_metagene(axes[0], metagene, labels, adjust=adjust)
-    plot_ncRNA_metagene(axes[1], metagene, labels, adjust=adjust)
+    plot_mRNA_metagene(axes[0], metagene, labels, adjust=adjust, line_method=line_method, smooth_window=smooth_window)
+    plot_ncRNA_metagene(axes[1], metagene, labels, adjust=adjust, line_method=line_method, smooth_window=smooth_window)
     plt.tight_layout()
 
     prefix = "metagene" if len(labels) > 1 else labels[0]

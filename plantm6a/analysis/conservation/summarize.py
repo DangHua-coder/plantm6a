@@ -3,10 +3,72 @@
 保守m6A位点汇总分析（完整版）
 """
 
+import csv
 import os
 import sys
 from pathlib import Path
 from collections import defaultdict, Counter
+
+
+def _parse_conserved_rows(path):
+    """Read current or legacy conserved-site tables by semantic headers."""
+    with Path(path).open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        header = reader.fieldnames or []
+        if "OG_ID" not in header:
+            raise ValueError("missing OG_ID column in {}".format(path))
+        stem = Path(path).stem.replace("_conserved_m6A", "")
+        pair = stem.split("_vs_", 1)
+        if len(pair) != 2:
+            raise ValueError("cannot infer species pair from {}".format(path))
+        sp_a, sp_b = pair
+        transcript_columns = [name for name in header if name.endswith("_transcript")]
+        if len(transcript_columns) != 2:
+            raise ValueError("expected two *_transcript columns in {}; found {}".format(path, len(transcript_columns)))
+        prefix_a = transcript_columns[0][:-len("_transcript")]
+        prefix_b = transcript_columns[1][:-len("_transcript")]
+
+        def column(*names):
+            for name in names:
+                if name in header:
+                    return name
+            raise ValueError("missing one of [{}] in {}".format(", ".join(names), path))
+
+        cols = {
+            "og": "OG_ID",
+            "tA": column("{}_transcript".format(prefix_a), "{}_tx".format(prefix_a)),
+            "tB": column("{}_transcript".format(prefix_b), "{}_tx".format(prefix_b)),
+            "posA": column("{}_tx_pos".format(prefix_a)),
+            "posB": column("{}_tx_pos".format(prefix_b)),
+            "regionA": column("{}_region".format(prefix_a)),
+            "regionB": column("{}_region".format(prefix_b)),
+            "scoreA": column("{}_m6a_score".format(prefix_a)),
+            "scoreB": column("{}_m6a_score".format(prefix_b)),
+            "colA": column("{}_aln_col".format(prefix_a), "{}_alignment_col".format(prefix_a)),
+            "colB": column("{}_aln_col".format(prefix_b), "{}_alignment_col".format(prefix_b)),
+            "diff": column("col_diff"),
+            "aln_score": column("aln_score"),
+            "aln_len": column("aln_len"),
+        }
+        context_a = "{}_context".format(prefix_a)
+        context_b = "{}_context".format(prefix_b)
+        records = []
+        for line_number, row in enumerate(reader, 2):
+            try:
+                records.append({
+                    "spA": sp_a, "spB": sp_b, "og": row[cols["og"]],
+                    "tA": row[cols["tA"]], "tB": row[cols["tB"]],
+                    "posA": int(row[cols["posA"]]), "posB": int(row[cols["posB"]]),
+                    "regionA": row[cols["regionA"]], "regionB": row[cols["regionB"]],
+                    "scoreA": float(row[cols["scoreA"]]), "scoreB": float(row[cols["scoreB"]]),
+                    "colA": int(row[cols["colA"]]), "colB": int(row[cols["colB"]]),
+                    "diff": int(row[cols["diff"]]), "aln_score": float(row[cols["aln_score"]]),
+                    "aln_len": int(row[cols["aln_len"]]),
+                    "ctx_A": row.get(context_a, ""), "ctx_B": row.get(context_b, ""),
+                })
+            except (TypeError, ValueError) as exc:
+                raise ValueError("invalid numeric value in {} at line {}: {}".format(path, line_number, exc)) from exc
+        return sp_a, sp_b, records
 
 
 def summarize_conserved_m6a(conserved_dir, output_dir, verbose=True):
@@ -15,7 +77,7 @@ def summarize_conserved_m6a(conserved_dir, output_dir, verbose=True):
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    all_files = list(conserved_dir.glob("*_conserved_m6A.tsv"))
+    all_files = sorted(conserved_dir.glob("*_conserved_m6A.tsv"))
     
     if verbose:
         print(f"找到 {len(all_files)} 个物种对结果文件")
@@ -24,17 +86,12 @@ def summarize_conserved_m6a(conserved_dir, output_dir, verbose=True):
         print("错误: 未找到任何结果文件")
         return {}
 
-    # 1. 每对物种的保守位点数量
+    parsed_files = []
     summary = []
-    for f in sorted(all_files):
-        name = f.stem.replace('_conserved_m6A', '')
-        parts = name.split('_vs_')
-        if len(parts) != 2:
-            continue
-        spA, spB = parts[0], parts[1]
-        with open(f) as fh:
-            n = sum(1 for line in fh) - 1
-        summary.append((spA, spB, n))
+    for path in all_files:
+        spA, spB, records = _parse_conserved_rows(path)
+        parsed_files.append((path, spA, spB, records))
+        summary.append((spA, spB, len(records)))
 
     summary_file = output_dir / 'pair_summary.tsv'
     with open(summary_file, 'w') as out:
@@ -46,40 +103,7 @@ def summarize_conserved_m6a(conserved_dir, output_dir, verbose=True):
         print(f"汇总统计 → {summary_file}")
 
     # 2. 详细位点表
-    all_sites = []
-    for f in sorted(all_files):
-        name = f.stem.replace('_conserved_m6A', '')
-        parts = name.split('_vs_')
-        if len(parts) != 2:
-            continue
-        spA, spB = parts[0], parts[1]
-        
-        with open(f) as fh:
-            fh.readline()
-            for line in fh:
-                parts_line = line.rstrip('\n').split('\t')
-                if len(parts_line) < 12:
-                    continue
-                
-                all_sites.append({
-                    'spA': spA,
-                    'spB': spB,
-                    'og': parts_line[0],
-                    'tA': parts_line[1],
-                    'tB': parts_line[2],
-                    'posA': int(parts_line[3]),
-                    'posB': int(parts_line[4]),
-                    'regionA': parts_line[5],
-                    'regionB': parts_line[6],
-                    'scoreA': float(parts_line[7]),
-                    'scoreB': float(parts_line[8]),
-                    'colA': int(parts_line[9]),
-                    'colB': int(parts_line[10]),
-                    'diff': int(parts_line[11]),
-                    'aln_score': float(parts_line[12]) if len(parts_line) > 12 else 0.0,
-                    'ctx_A': parts_line[14] if len(parts_line) > 14 else '',
-                    'ctx_B': parts_line[15] if len(parts_line) > 15 else '',
-                })
+    all_sites = [record for _, _, _, records in parsed_files for record in records]
 
     if verbose:
         print(f"总保守位点数（含重复）: {len(all_sites)}")
@@ -103,23 +127,11 @@ def summarize_conserved_m6a(conserved_dir, output_dir, verbose=True):
 
     # 4. 按区域分解的物种对统计
     pair_region_breakdown = []
-    for f in sorted(all_files):
-        name = f.stem.replace('_conserved_m6A', '')
-        parts = name.split('_vs_')
-        if len(parts) != 2:
-            continue
-        spA, spB = parts[0], parts[1]
-        
-        region_count = Counter()
-        with open(f) as fh:
-            fh.readline()
-            for line in fh:
-                parts_line = line.rstrip('\n').split('\t')
-                if len(parts_line) < 7:
-                    continue
-                combo = f"{parts_line[5]}-{parts_line[6]}"
-                region_count[combo] += 1
-        
+    for _, spA, spB, records in parsed_files:
+        region_count = Counter(
+            "{}-{}".format(record["regionA"], record["regionB"])
+            for record in records
+        )
         for combo, cnt in region_count.items():
             pair_region_breakdown.append({
                 'spA': spA,

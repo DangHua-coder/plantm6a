@@ -42,7 +42,6 @@ def test_ejc_batch_skips_missing_species(tmp_path):
         species_map={"ok": ("a.bed12", "a.bed6"), "missing": ("missing.bed12", "missing.bed6")},
         species=["ok", "missing"],
         window_size=50,
-        smooth_zero=True,
     )
 
     assert result["ok"]["status"] == "completed"

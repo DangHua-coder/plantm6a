@@ -22,12 +22,10 @@ def parse_ortholog_files(orthologues_dir, verbose=True):
     pairs = defaultdict(list)
     
     ortho_path = Path(orthologues_dir)
-    if not ortho_path.exists():
-        if verbose:
-            print(f"  警告: Orthologues目录不存在: {orthologues_dir}")
-        return pairs
+    if not ortho_path.is_dir():
+        raise FileNotFoundError("Orthologues directory not found: {}".format(orthologues_dir))
 
-    tsv_files = list(ortho_path.rglob("*__v__*.tsv"))
+    tsv_files = sorted(ortho_path.rglob("*__v__*.tsv"))
     if verbose:
         print(f"  找到 {len(tsv_files)} 个直系同源文件")
 
@@ -72,8 +70,13 @@ def parse_orthogroups(orthogroups_tsv, verbose=True):
     og_dict = {}
     species_list = []
     
-    with open(orthogroups_tsv) as f:
+    orthogroups_path = Path(orthogroups_tsv)
+    if not orthogroups_path.is_file():
+        raise FileNotFoundError("Orthogroups.tsv not found: {}".format(orthogroups_tsv))
+    with open(orthogroups_path) as f:
         header = f.readline().rstrip('\n').split('\t')
+        if not header or header[0] != "Orthogroup" or len(header) < 2:
+            raise ValueError("Invalid Orthogroups.tsv header: {}".format(orthogroups_tsv))
         species_list = header[1:]
         
         for line in f:
@@ -124,7 +127,7 @@ def write_pairwise_tables(species_list, og_dict, ortholog_pairs, output_dir, ver
             for ga, gb in itertools.product(genes_a, genes_b):
                 rows.append((og_id, ga, gb, 'inparalog_og'))
 
-        # 去重
+        # 去重；保留直系同源优先级并使输出稳定。
         seen = set()
         deduped = []
         for row in rows:
@@ -132,6 +135,7 @@ def write_pairwise_tables(species_list, og_dict, ortholog_pairs, output_dir, ver
             if key not in seen:
                 seen.add(key)
                 deduped.append(row)
+        deduped.sort(key=lambda row: (0 if row[3] == 'ortholog' else 1, row[0], row[1], row[2]))
 
         with open(outfile, 'w') as f:
             f.write(f"OG_ID\t{spA}_gene\t{spB}_gene\ttype\n")

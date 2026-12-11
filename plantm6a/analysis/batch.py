@@ -79,6 +79,7 @@ def batch_analyze(config_file, output_file=None):
             print(f"✓ 完成!")
             print(f"  Exon中A:          {results['exon_A_count']:>12,}")
             print(f"  Exon内m6A位点:    {results['exon_m6A_sites']:>12,}")
+            print(f"  5'UTR/CDS/3'UTR:  {results['5utr_m6A_sites']:>4,} / {results['cds_m6A_sites']:,} / {results['3utr_m6A_sites']:,}")
             print(f"  修饰率:           {results['modification_rate']:>12.4f}%")
             print(f"  每1000个A的m6A:   {results['m6A_per_1000A']:>12.2f}")
             print()
@@ -105,6 +106,17 @@ def batch_analyze(config_file, output_file=None):
             'modification_rate',
             'm6A_per_1000A',
             'm6A_per_1MA',
+            '5utr_m6A_sites',
+            'cds_m6A_sites',
+            '3utr_m6A_sites',
+            'transcript_region_m6A_sites',
+            '5utr_percentage_of_transcript_regions',
+            'cds_percentage_of_transcript_regions',
+            '3utr_percentage_of_transcript_regions',
+            '5utr_percentage_of_all_sites',
+            'cds_percentage_of_all_sites',
+            '3utr_percentage_of_all_sites',
+            'transcript_region_site_percentage',
             'genome_file',
             'annotation_file',
             'bed_file'
@@ -124,6 +136,17 @@ def batch_analyze(config_file, output_file=None):
             'Modification_Rate(%)',
             'm6A_per_1000A',
             'm6A_per_1MA',
+            '5UTR_m6A_Sites',
+            'CDS_m6A_Sites',
+            '3UTR_m6A_Sites',
+            'Transcript_Region_m6A_Sites',
+            '5UTR_Percentage_of_Transcript_Regions(%)',
+            'CDS_Percentage_of_Transcript_Regions(%)',
+            '3UTR_Percentage_of_Transcript_Regions(%)',
+            '5UTR_Percentage_of_All_Sites(%)',
+            'CDS_Percentage_of_All_Sites(%)',
+            '3UTR_Percentage_of_All_Sites(%)',
+            'Transcript_Region_Site_Percentage(%)',
             'Genome_File',
             'Annotation_File',
             'Bed_File'

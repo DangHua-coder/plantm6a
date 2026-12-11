@@ -16,6 +16,25 @@ def write_stats_fixture(tmp_path):
     return genome, gtf, bed
 
 
+def write_region_stats_fixture(tmp_path):
+    genome = tmp_path / "region.fa"
+    gtf = tmp_path / "region.gtf"
+    bed = tmp_path / "region.bed"
+
+    genome.write_text(">chr1\n" + "A" * 40 + "\n")
+    gtf.write_text(
+        'chr1\ttest\texon\t1\t30\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
+        'chr1\ttest\tCDS\t6\t25\t.\t+\t0\tgene_id "g1"; transcript_id "t1";\n'
+    )
+    bed.write_text(
+        "chr1\t2\t3\tutr5\n"
+        "chr1\t10\t11\tcds\n"
+        "chr1\t27\t28\tutr3\n"
+        "chr1\t35\t36\tintergenic\n"
+    )
+    return genome, gtf, bed
+
+
 def write_motif_fixture(tmp_path):
     genome = tmp_path / "motif.fa"
     gtf = tmp_path / "motif.gtf"
@@ -37,6 +56,25 @@ def test_cli_help(capsys):
     assert "PlantM6A" in captured.out
     assert "stats" in captured.out
     assert "motif" in captured.out
+
+
+def test_orthology_help(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        main(["orthology", "--help"])
+    assert excinfo.value.code == 0
+    captured = capsys.readouterr()
+    assert "prepare" in captured.out
+    assert "run" in captured.out
+    assert "validate" in captured.out
+    assert "plot-tree" in captured.out
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["orthology", "run", "--help"])
+    assert excinfo.value.code == 0
+    captured = capsys.readouterr()
+    assert "--manifest" in captured.out
+    assert "--orthofinder" in captured.out
+    assert "--resume" in captured.out
 
 
 def test_stats_help(capsys):
@@ -65,7 +103,8 @@ def test_ejc_triplet_help(capsys):
     assert excinfo.value.code == 0
     captured = capsys.readouterr()
     assert "--annotation" in captured.out
-    assert "--smooth-zero" in captured.out
+    assert "--window" in captured.out
+    assert "--smooth-zero" not in captured.out
 
     with pytest.raises(SystemExit) as excinfo:
         main(["diff-m6a", "--help"])
@@ -124,6 +163,27 @@ def test_stats_command_writes_key_value_output(tmp_path):
     assert "exon_m6A_sites\t1" in lines
 
 
+def test_stats_command_writes_region_metrics(tmp_path):
+    genome, gtf, bed = write_region_stats_fixture(tmp_path)
+    output = tmp_path / "region_stats.tsv"
+
+    exit_code = main([
+        "stats",
+        "--genome", str(genome),
+        "--gtf", str(gtf),
+        "--bed", str(bed),
+        "--output", str(output),
+    ])
+
+    assert exit_code == 0
+    lines = output.read_text().splitlines()
+    assert "5utr_m6A_sites\t1" in lines
+    assert "cds_m6A_sites\t1" in lines
+    assert "3utr_m6A_sites\t1" in lines
+    assert "transcript_region_m6A_sites\t3" in lines
+    assert "transcript_region_site_percentage\t75.0" in lines
+
+
 def test_batch_command_writes_summary(tmp_path):
     pytest.importorskip("pandas")
     pytest.importorskip("yaml")
@@ -143,6 +203,8 @@ def test_batch_command_writes_summary(tmp_path):
     assert exit_code == 0
     lines = output.read_text().splitlines()
     assert lines[0].startswith("Species\tExon_Bases")
+    assert "5UTR_m6A_Sites" in lines[0]
+    assert "3UTR_Percentage_of_All_Sites(%)" in lines[0]
     assert lines[1].startswith("tiny\t4\t4")
 
 
@@ -301,7 +363,10 @@ def test_metagene_plot_command_passes_expected_arguments(monkeypatch, tmp_path):
     ])
 
     assert exit_code == 0
-    assert calls == [(('bins.tsv', str(output_dir), 'sampleA,sampleB'), {"adjust": 0.7})]
+    assert calls == [(
+        ('bins.tsv', str(output_dir), 'sampleA,sampleB'),
+        {"adjust": 0.7, "line_method": "smooth", "smooth_window": 31},
+    )]
 
 
 def test_diff_m6a_command_passes_expected_arguments(monkeypatch, tmp_path):
@@ -370,6 +435,8 @@ def test_ejc_plot_command_passes_expected_arguments(monkeypatch, tmp_path):
         "species_name": "Arabidopsis",
         "output_dir": str(output_dir),
         "x_limit": 500,
+        "line_method": "smooth",
+        "smooth_window": 21,
     }]
 
 
@@ -408,7 +475,6 @@ def test_ejc_batch_command_passes_expected_arguments(monkeypatch, tmp_path):
         "window_size": 50,
         "upstream_range": 600,
         "downstream_range": 700,
-        "smooth_zero": False,
         "strict": True,
     }]
 
@@ -432,7 +498,6 @@ def test_ejc_triplet_command_passes_expected_arguments(monkeypatch, tmp_path):
         "--window", "50",
         "--upstream", "600",
         "--downstream", "700",
-        "--smooth-zero",
     ])
 
     assert exit_code == 0
@@ -443,7 +508,6 @@ def test_ejc_triplet_command_passes_expected_arguments(monkeypatch, tmp_path):
         "window_size": 50,
         "upstream_range": 600,
         "downstream_range": 700,
-        "smooth_zero": True,
     }]
 
 

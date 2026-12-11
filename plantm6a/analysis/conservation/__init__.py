@@ -8,6 +8,24 @@ from .extract_orthologs import (
     parse_orthogroups,
     parse_ortholog_files
 )
+from plantm6a.analysis.orthology import (
+    ManifestError,
+    SampleSpec,
+    TaxonSpec,
+    OrthologyConfig,
+    load_manifest,
+    resolve_manifest,
+    validate_manifest,
+    choose_longest_per_gene,
+    prepare_taxon_proteome,
+    run_orthofinder,
+    validate_orthofinder_result,
+    register_species_tree,
+    plot_species_tree,
+    run_workflow,
+    prepare_workflow,
+    validate_workflow,
+)
 
 # 保守位点分析
 try:

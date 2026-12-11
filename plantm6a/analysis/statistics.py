@@ -8,6 +8,9 @@ import sys
 from collections import defaultdict
 import gzip
 
+from .site_annotation import summarize_m6a_regions
+
+
 def merge_overlapping_intervals(intervals):
     """
     合并重叠的区间
@@ -187,7 +190,7 @@ def analyze(genome_file, annotation_file, bed_file, verbose=True):
     
     # 读取注释
     if verbose:
-        print("\n[1/4] 读取注释文件并合并重叠exon...")
+        print("\n[1/5] 读取注释文件并合并重叠exon...")
     
     if annotation_file.endswith('.gtf') or annotation_file.endswith('.gtf.gz'):
         exons_by_chr = parse_gtf_exons(annotation_file)
@@ -201,21 +204,25 @@ def analyze(genome_file, annotation_file, bed_file, verbose=True):
     
     # 读取基因组
     if verbose:
-        print("\n[2/4] 读取基因组序列...")
+        print("\n[2/5] 读取基因组序列...")
     genome_seq = read_fasta(genome_file)
     if verbose:
         print(f"      读取了 {len(genome_seq)} 条染色体序列")
     
     # 统计exon中的A
     if verbose:
-        print("\n[3/4] 统计exon中的A碱基（无重复计数）...")
+        print("\n[3/5] 统计exon中的A碱基（无重复计数）...")
     total_A, total_bases = count_A_in_exons(genome_seq, exons_by_chr)
     
     # 统计bed位点
     if verbose:
-        print("\n[4/4] 统计bed文件中的m6A位点...")
+        print("\n[4/5] 统计bed文件中的m6A位点...")
     total_sites, exon_sites = count_bed_sites_in_exons(bed_file, exons_by_chr)
-    
+
+    if verbose:
+        print("\n[5/5] 统计5' UTR、CDS和3' UTR中的m6A位点...")
+    region_summary = summarize_m6a_regions(annotation_file, bed_file)
+
     # 计算结果
     results = {
         'exon_bases': total_bases,
@@ -228,6 +235,7 @@ def analyze(genome_file, annotation_file, bed_file, verbose=True):
         'modification_rate': exon_sites/total_A*100 if total_A > 0 else 0,
         'm6A_per_1000A': exon_sites/total_A*1000 if total_A > 0 else 0,
         'm6A_per_1MA': exon_sites/total_A*1e6 if total_A > 0 else 0,
+        **region_summary,
     }
     
     # 输出结果
@@ -246,7 +254,21 @@ def analyze(genome_file, annotation_file, bed_file, verbose=True):
         print(f"  落在exon内的位点:    {results['exon_m6A_sites']:>15,}")
         print(f"  不在exon内的位点:    {results['non_exon_sites']:>15,}")
         print(f"  Exon内位点比例:      {results['exon_site_percentage']:>15.2f} %")
-        
+
+        print(f"\n【m6A转录本区域分布】")
+        print(f"  {'区域':<8}{'位点数':>12}{'区域内占比':>16}{'全部位点占比':>18}")
+        for region, label in [('5utr', "5' UTR"), ('cds', 'CDS'), ('3utr', "3' UTR")]:
+            print(
+                f"  {label:<8}{results[f'{region}_m6A_sites']:>12,}"
+                f"{results[f'{region}_percentage_of_transcript_regions']:>15.2f} %"
+                f"{results[f'{region}_percentage_of_all_sites']:>17.2f} %"
+            )
+        print(
+            f"  {'合计':<8}{results['transcript_region_m6A_sites']:>12,}"
+            f"{'100.00 %':>16}"
+            f"{results['transcript_region_site_percentage']:>17.2f} %"
+        )
+
         print(f"\n【修饰率计算】")
         print(f"  修饰率 (m6A/A):      {results['modification_rate']:>15.4f} %")
         print(f"  每1000个A的m6A数:    {results['m6A_per_1000A']:>15.2f}")
