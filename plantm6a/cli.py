@@ -32,7 +32,7 @@ def _write_key_value_tsv(result, output_file):
 def run_stats(args):
     from plantm6a.analysis.statistics import analyze
 
-    result = analyze(args.genome, args.gtf, args.bed, verbose=True)
+    result = analyze(args.genome, args.annotation, args.bed, verbose=True)
     _write_key_value_tsv(result, args.output)
 
 
@@ -202,7 +202,7 @@ def run_metagene_bin(args):
         "plantm6a[visualization]",
     )
     run_region2bin(
-        input_bed=args.input,
+        input_bed=args.bed,
         annotation_bed12=args.annotation,
         output_file=args.output,
         keep_tmp=args.keep_tmp,
@@ -243,7 +243,7 @@ def run_ejc_triplet(args):
     )
     run_ejc_triplet_analysis(
         annotation_bed12=args.annotation,
-        m6a_bed6=args.m6a,
+        m6a_bed6=args.bed,
         output_prefix=args.output,
         window_size=args.window,
         upstream_range=args.upstream,
@@ -342,7 +342,7 @@ def build_parser():
         "stats", help="Statistical analysis for a single species or sample"
     )
     stats_parser.add_argument("--genome", required=True, help="Genome FASTA file")
-    stats_parser.add_argument("--gtf", required=True, help="Annotation GTF/GFF file")
+    stats_parser.add_argument("--annotation", "--gtf", dest="annotation", required=True, help="Annotation GTF/GFF file")
     stats_parser.add_argument("--bed", required=True, help="m6A sites BED file")
     stats_parser.add_argument("--output", help="Optional key-value TSV output")
     stats_parser.set_defaults(func=run_stats)
@@ -478,7 +478,7 @@ def build_parser():
     metagene_bin_parser = subparsers.add_parser(
         "metagene-bin", help="Map BED6 peaks to BED12 transcript regions and write metagene bins"
     )
-    metagene_bin_parser.add_argument("--input", required=True, help="Input BED6 peak file")
+    metagene_bin_parser.add_argument("--bed", "--input", dest="bed", required=True, help="m6A sites BED6 file")
     metagene_bin_parser.add_argument("--annotation", required=True, help="BED12 transcript annotation")
     metagene_bin_parser.add_argument("--output", required=True, help="Output region-bin table")
     metagene_bin_parser.add_argument("--keep-tmp", action="store_true", help="Keep intermediate intersectBed output")
@@ -507,7 +507,7 @@ def build_parser():
         "ejc-triplet", help="Analyze m6A stacking around exon-junction-exon triplets"
     )
     ejc_parser.add_argument("--annotation", "-a", required=True, help="Gene annotation in BED12 format")
-    ejc_parser.add_argument("--m6a", "-m", required=True, help="m6A sites in BED6 format")
+    ejc_parser.add_argument("--bed", "--m6a", "-m", dest="bed", required=True, help="m6A sites in BED6 format")
     ejc_parser.add_argument("--output", "-o", required=True, help="Output prefix")
     ejc_parser.add_argument("--window", "-w", type=int, default=10, help="Window size in bp")
     ejc_parser.add_argument("--upstream", "-u", type=int, default=500, help="Upstream range")
