@@ -308,8 +308,36 @@ def genomic_to_transcript_pos(genomic_pos, model):
     return None, None
 
 
+def _detect_bed_peak_mode(bed_file, probe=200):
+    """Return True if most BED intervals are wider than 1 bp (peak data)."""
+    widths = []
+    with open(bed_file) as f:
+        for line in f:
+            if line.startswith('#') or line.startswith('track') or not line.strip():
+                continue
+            parts = line.split('\t')
+            if len(parts) < 3:
+                continue
+            try:
+                widths.append(int(parts[2]) - int(parts[1]))
+            except ValueError:
+                continue
+            if len(widths) >= probe:
+                break
+    if not widths:
+        return False
+    return sum(w > 1 for w in widths) / len(widths) > 0.5
+
+
 def load_m6a_sites(bed_file):
-    """加载m6A位点"""
+    """加载m6A位点。
+
+    自动检测输入类型：
+    - 单碱基位点（end-start <= 1）：pos = start，score 为修饰比例。
+    - peak 数据（多数区间宽度 > 1）：pos = (start+end)//2（峰中心），
+      score 为信号强度；后续 SW 比对与转录本坐标映射按峰中心进行。
+    """
+    peak_mode = _detect_bed_peak_mode(bed_file)
     sites = defaultdict(list)
     with open(bed_file) as f:
         for line in f:
@@ -319,7 +347,9 @@ def load_m6a_sites(bed_file):
             if len(parts) < 3:
                 continue
             chrom = parts[0]
-            pos = int(parts[1])
+            start = int(parts[1])
+            end = int(parts[2])
+            pos = (start + end) // 2 if peak_mode else start
             strand = parts[5] if len(parts) > 5 else None
             score = float(parts[4]) if len(parts) > 4 and parts[4] not in ('.', '') else 1.0
             sites[chrom].append((pos, strand, score))

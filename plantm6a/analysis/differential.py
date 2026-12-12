@@ -170,28 +170,81 @@ def build_differential_index(models, bin_size=100000):
     return binned
 
 
+def detect_bed_type(bed_path, probe=200):
+    """Return 'peak' if most intervals are wider than 1 bp, else 'single_base'."""
+    widths = []
+    with open(bed_path) as fh:
+        for line in fh:
+            if line.startswith("#") or line.startswith("track") or not line.strip():
+                continue
+            parts = line.split("\t")
+            if len(parts) < 3:
+                continue
+            try:
+                widths.append(int(parts[2]) - int(parts[1]))
+            except ValueError:
+                continue
+            if len(widths) >= probe:
+                break
+    if not widths:
+        return "single_base"
+    return "peak" if sum(w > 1 for w in widths) / len(widths) > 0.5 else "single_base"
+
+
 def load_bed6_sites(bed_path, verbose=True):
-    """Load m6A BED6 sites using BED start as the m6A position."""
+    """Load m6A sites from a BED file.
+
+    Auto-detects input type:
+    - single_base: col5 is treated as modification ratio (0-1); pos = start.
+    - peak: col5 is treated as signal score (fold enrichment / -log10p);
+      pos = (start+end)//2 (peak centre). The original interval is stored in
+      ``peak_start`` / ``peak_end`` for overlap-based matching.
+    """
     if verbose:
         print(f"Loading BED: {bed_path}")
+    input_type = detect_bed_type(bed_path)
+    if verbose:
+        print(f"  Detected input type: {input_type}")
     sites = []
     with open(bed_path) as handle:
         for line in handle:
             if line.startswith("#") or line.startswith("track") or not line.strip():
                 continue
             parts = line.rstrip("\n").split("\t")
-            if len(parts) < 6:
+            if len(parts) < 3:
                 continue
             try:
-                ratio = float(parts[4])
+                start = int(parts[1])
+                end = int(parts[2])
             except ValueError:
-                ratio = 0.0
-            sites.append({
-                "chrom": parts[0],
-                "pos": int(parts[1]),
-                "strand": parts[5],
-                "ratio": ratio,
-            })
+                continue
+            strand = parts[5] if len(parts) > 5 and parts[5] in ("+", "-") else "."
+            try:
+                score = float(parts[4]) if len(parts) > 4 else 0.0
+            except ValueError:
+                score = 0.0
+            if input_type == "peak":
+                pos = (start + end) // 2
+                site = {
+                    "chrom": parts[0],
+                    "pos": pos,
+                    "peak_start": start,
+                    "peak_end": end,
+                    "strand": strand,
+                    "ratio": score,   # signal score; fc comparison only
+                    "input_type": "peak",
+                }
+            else:
+                site = {
+                    "chrom": parts[0],
+                    "pos": start,
+                    "peak_start": start,
+                    "peak_end": start + 1,
+                    "strand": strand,
+                    "ratio": score,
+                    "input_type": "single_base",
+                }
+            sites.append(site)
     if verbose:
         print(f"  Sites loaded: {len(sites)}")
     return sites
@@ -273,11 +326,89 @@ def annotate_differential_sites(sites, models, binned_index, verbose=True):
     return sites
 
 
+def _is_peak_mode(sites):
+    """Return True if any site carries peak interval information."""
+    for s in sites:
+        if s.get("input_type") == "peak":
+            return True
+    return False
+
+
+def _build_peak_overlap_index(sites):
+    """Build a per-chrom interval structure for overlap queries.
+
+    Returns a dict: chrom -> list of (start, end, site_index) sorted by start.
+    Uses IntervalTree when available, else sorted list + bisect fallback.
+    """
+    if IntervalTree is not None:
+        trees = defaultdict(IntervalTree)
+        for i, s in enumerate(sites):
+            ps, pe = s["peak_start"], s["peak_end"]
+            if pe > ps:
+                trees[s["chrom"]][ps:pe] = i
+        return dict(trees)
+    # fallback: sorted list
+    by_chrom = defaultdict(list)
+    for i, s in enumerate(sites):
+        by_chrom[s["chrom"]].append((s["peak_start"], s["peak_end"], i))
+    for chrom in by_chrom:
+        by_chrom[chrom].sort()
+    return dict(by_chrom)
+
+
+def _query_overlapping(index, chrom, start, end):
+    """Return list of site indexes whose interval overlaps [start, end)."""
+    if chrom not in index:
+        return []
+    node = index[chrom]
+    if IntervalTree is not None:
+        return [iv.data for iv in node.overlap(start, end)]
+    # bisect fallback: find entries where entry.start < end and entry.end > start
+    import bisect as _bisect
+    intervals = node
+    result = []
+    # all intervals whose start < end
+    hi = _bisect.bisect_left(intervals, (end, 0, 0))
+    for i in range(hi - 1, -1, -1):
+        s, e, idx = intervals[i]
+        if e <= start:
+            break
+        result.append(idx)
+    return result
+
+
+def _classify_peak_pair(wt_score, mut_score, fold_change_threshold):
+    """Classify a matched peak pair using signal score fold-change only."""
+    pseudo = 0.01
+    fc = (mut_score + pseudo) / (wt_score + pseudo)
+    if fc >= fold_change_threshold:
+        return "hyper_in_mut"
+    if fc <= 1.0 / fold_change_threshold:
+        return "hypo_in_mut"
+    return "shared"
+
+
 def find_differential_m6a(wt_sites, mut_sites, ratio_threshold=0.1, fold_change_threshold=1.5, verbose=True):
-    """Compare m6A profiles and classify each exact genomic position."""
+    """Compare m6A profiles and classify each genomic position or peak.
+
+    For single-base data: exact (chrom, pos, strand) matching, ratio_threshold
+    and fold_change_threshold both applied.
+    For peak data: interval-overlap matching, fold_change_threshold applied to
+    signal scores; ratio_threshold is ignored (scores are not 0-1 ratios).
+    """
     if verbose:
         print("Comparing m6A profiles...")
 
+    peak_mode = _is_peak_mode(wt_sites) or _is_peak_mode(mut_sites)
+
+    if peak_mode:
+        if verbose:
+            print("  Mode: peak (overlap-based matching; ratio_threshold ignored)")
+        return _find_differential_peaks(
+            wt_sites, mut_sites, fold_change_threshold, verbose=verbose
+        )
+
+    # ---- single-base exact matching (original logic) ----
     wt_index = {(site["chrom"], site["pos"], site["strand"]): site for site in wt_sites}
     mut_index = {(site["chrom"], site["pos"], site["strand"]): site for site in mut_sites}
     all_keys = set(wt_index) | set(mut_index)
@@ -329,6 +460,112 @@ def find_differential_m6a(wt_sites, mut_sites, ratio_threshold=0.1, fold_change_
     df = pd.DataFrame(results, columns=DIFF_SITE_COLUMNS)
     if verbose:
         print(f"\n  Total unique positions: {len(df)}")
+        if len(df):
+            for status, count in df["status"].value_counts().items():
+                print(f"    {status:15s}: {count:6d} ({count/len(df)*100:.1f}%)")
+    return df
+
+
+def _find_differential_peaks(wt_sites, mut_sites, fold_change_threshold, verbose=True):
+    """Peak-mode differential analysis using interval overlap matching."""
+    pseudo = 0.01
+    wt_index = _build_peak_overlap_index(wt_sites)
+    matched_wt = set()   # indexes of wt peaks matched to at least one mut peak
+    results = []
+
+    # For each mut peak, find overlapping wt peaks (best-overlap wins → greedy)
+    for mut_site in mut_sites:
+        chrom = mut_site["chrom"]
+        ps, pe = mut_site["peak_start"], mut_site["peak_end"]
+        pos = mut_site["pos"]
+        strand = mut_site["strand"]
+
+        candidates = _query_overlapping(wt_index, chrom, ps, pe)
+        # Filter by strand (skip if strand is ".")
+        if strand != ".":
+            candidates = [
+                i for i in candidates
+                if wt_sites[i]["strand"] in (strand, ".")
+            ]
+
+        if candidates:
+            # Pick the wt peak with the most overlap
+            best_i = max(
+                candidates,
+                key=lambda i: min(pe, wt_sites[i]["peak_end"]) - max(ps, wt_sites[i]["peak_start"]),
+            )
+            matched_wt.add(best_i)
+            wt_site = wt_sites[best_i]
+            wt_score = wt_site["ratio"]
+            mut_score = mut_site["ratio"]
+            status = _classify_peak_pair(wt_score, mut_score, fold_change_threshold)
+            source = wt_site
+            gene_id = source.get("gene_id")
+            transcript_id = source.get("transcript_id")
+            region = source.get("region") or "intergenic"
+            results.append({
+                "chrom": chrom,
+                "pos": pos,
+                "strand": strand,
+                "gene_id": gene_id,
+                "transcript_id": transcript_id,
+                "region": region,
+                "wt_ratio": wt_score,
+                "mut_ratio": mut_score,
+                "diff": mut_score - wt_score,
+                "log2fc": np.log2((mut_score + pseudo) / (wt_score + pseudo)),
+                "in_wt": True,
+                "in_mut": True,
+                "status": status,
+            })
+        else:
+            # mut_only
+            gene_id = mut_site.get("gene_id")
+            transcript_id = mut_site.get("transcript_id")
+            region = mut_site.get("region") or "intergenic"
+            results.append({
+                "chrom": chrom,
+                "pos": pos,
+                "strand": strand,
+                "gene_id": gene_id,
+                "transcript_id": transcript_id,
+                "region": region,
+                "wt_ratio": 0.0,
+                "mut_ratio": mut_site["ratio"],
+                "diff": mut_site["ratio"],
+                "log2fc": np.log2((mut_site["ratio"] + pseudo) / pseudo),
+                "in_wt": False,
+                "in_mut": True,
+                "status": "mut_only",
+            })
+
+    # Unmatched wt peaks → wt_only
+    for i, wt_site in enumerate(wt_sites):
+        if i in matched_wt:
+            continue
+        gene_id = wt_site.get("gene_id")
+        transcript_id = wt_site.get("transcript_id")
+        region = wt_site.get("region") or "intergenic"
+        results.append({
+            "chrom": wt_site["chrom"],
+            "pos": wt_site["pos"],
+            "strand": wt_site["strand"],
+            "gene_id": gene_id,
+            "transcript_id": transcript_id,
+            "region": region,
+            "wt_ratio": wt_site["ratio"],
+            "mut_ratio": 0.0,
+            "diff": -wt_site["ratio"],
+            "log2fc": np.log2(pseudo / (wt_site["ratio"] + pseudo)),
+            "in_wt": True,
+            "in_mut": False,
+            "status": "wt_only",
+        })
+
+    results.sort(key=lambda r: (r["chrom"], r["pos"]))
+    df = pd.DataFrame(results, columns=DIFF_SITE_COLUMNS)
+    if verbose:
+        print(f"\n  Total peaks: {len(df)}")
         if len(df):
             for status, count in df["status"].value_counts().items():
                 print(f"    {status:15s}: {count:6d} ({count/len(df)*100:.1f}%)")
@@ -825,6 +1062,7 @@ __all__ = [
     "DifferentialGeneModel",
     "annotate_differential_site",
     "annotate_differential_sites",
+    "detect_bed_type",
     "find_differential_m6a",
     "gene_level_summary",
     "load_bed6_sites",

@@ -550,7 +550,7 @@ def build_parser():
     diff_parser.add_argument("--output", default="results/diff_m6a", help="Output directory")
     diff_parser.add_argument("--wt-name", default="WT", help="WT/control sample name")
     diff_parser.add_argument("--mut-name", default="Mutant", help="Mutant/treatment sample name")
-    diff_parser.add_argument("--ratio-threshold", type=float, default=0.1, help="Minimum ratio difference for hyper/hypo calls")
+    diff_parser.add_argument("--ratio-threshold", type=float, default=0.1, help="Minimum ratio difference for hyper/hypo calls (single-base mode only; ignored for peak input)")
     diff_parser.add_argument("--fc-threshold", type=float, default=1.5, help="Minimum fold-change for hyper/hypo calls")
     diff_parser.add_argument("--no-plots", action="store_true", help="Skip figure generation")
     diff_parser.set_defaults(func=run_diff_m6a)
