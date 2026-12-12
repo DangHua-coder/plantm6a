@@ -1,6 +1,6 @@
 # PlantM6A
 
-**PlantM6A** is a Python toolkit for N⁶-methyladenosine (m6A) RNA modification analysis in plant and comparative multi-species studies. It covers the complete analysis workflow from raw m6A site files to statistics, motif characterization, metagene profiling, exon-junction enrichment, differential analysis, and cross-species conservation.
+**PlantM6A** is a Python toolkit for RNA modification analysis in plant and comparative multi-species studies. It covers the complete analysis workflow from raw modification site files to statistics, motif characterization, metagene profiling, exon-junction enrichment, differential analysis, and cross-species conservation. Although originally developed for m6A, all analysis modules accept any RNA base modification that can be represented as a BED file.
 
 > Development status: alpha. Core APIs are stable for production use; interface details may still change before the 1.0 release.
 
@@ -14,15 +14,16 @@
 4. [Quick Start](#quick-start)
 5. [Input File Formats](#input-file-formats)
 6. [Command Reference](#command-reference)
+   - [convert](#convert--format-conversion)
    - [stats](#stats--single-sample-statistics)
    - [batch](#batch--multi-species-batch-statistics)
    - [motif](#motif--sequence-motif-analysis)
    - [annotate-sites](#annotate-sites--per-site-annotation)
    - [metagene-bin / metagene-plot](#metagene-bin--metagene-plot--metagene-profile)
    - [ejc-triplet / ejc-batch / ejc-plot](#ejc-triplet--ejc-batch--ejc-plot--exon-junction-complex-enrichment)
-   - [diff-m6a](#diff-m6a--differential-m6a-analysis)
+   - [diff-m6a](#diff-m6a--differential-modification-analysis)
    - [translate-cds / extract-orthologs](#translate-cds--extract-orthologs--orthology-preparation)
-   - [conserve-pair / summarize-conservation](#conserve-pair--summarize-conservation--conserved-m6a-sites)
+   - [conserve-pair / summarize-conservation](#conserve-pair--summarize-conservation--conserved-modification-sites)
    - [orthology run/prepare/validate/plot-tree](#orthology-subcommands--integrated-orthology-workflow)
    - [plot-chord](#plot-chord--chord-diagram)
 7. [Python API](#python-api)
@@ -42,15 +43,21 @@ N⁶-methyladenosine (m6A) is the most abundant internal modification in eukaryo
 
 In plants, m6A is essential for development: loss-of-function writer mutants show severe growth defects in Arabidopsis, rice, tomato, and other species. m6A sites cluster around stop codons and long 3′ UTRs, and show a consensus **RRACH** motif (R = A/G, H = A/C/U), though plant m6A is enriched for **AAAC** and **GAAC** contexts.
 
-### How m6A sites are detected (MeRIP-seq / m6A-seq)
+### Supported modification types
 
-PlantM6A works with m6A site files produced by antibody-based methods (MeRIP-seq, m6A-RIP-seq) or base-resolution methods (miCLIP, m6A-REF-seq, DART-seq). These methods enrich m6A-containing RNA fragments and call peaks relative to input controls. The resulting BED files typically encode:
+PlantM6A is not limited to m6A. Any RNA base modification detectable by sequencing can be analyzed, including m5C, pseudouridine (Ψ), ac4C, and others. Use `--mod-type <label>` on any command to record the modification type in output headers and summaries. The analysis logic is modification-agnostic; the only requirement is a BED file of modification sites.
 
-- genomic coordinates of each m6A site (0-based start, 1-based end in BED convention)
-- strand information
-- a methylation ratio (IP signal / (IP + input) or similar) in column 5
+### Supported RNA classes
 
-PlantM6A expects these files in **BED6** format: `chrom start end name ratio strand`.
+By default, PlantM6A annotates sites against protein-coding mRNA features (5′ UTR, CDS, 3′ UTR). It also supports:
+
+- **lncRNA**: transcripts annotated as `lncRNA`, `lnc_RNA`, or non-protein-coding biotypes are labelled `lncrna_exon` in annotation output and tracked separately in region statistics.
+- **Other ncRNAs**: `tRNA`, `rRNA`, `snoRNA`, `miRNA` feature types in GFF3 are parsed and their sites labelled `noncoding`.
+- **Introns and intergenic regions**: sites that do not overlap any annotated exon are labelled `intron` or `intergenic`.
+
+### How modification sites are detected
+
+PlantM6A accepts site files from any upstream workflow. Use `plantm6a convert` to normalize tool-specific output formats into a standard BED6 file before passing them to analysis commands.
 
 ---
 
@@ -58,19 +65,20 @@ PlantM6A expects these files in **BED6** format: `chrom start end name ratio str
 
 ```
 PlantM6A Analysis Modules
-├── stats           → Exon A content, m6A/A rate, 5'UTR/CDS/3'UTR distribution
+├── convert         → Normalize tool outputs (CAMseq, MACS2, exomePeak2, m6Anet, pileup) → BED6
+├── stats           → Exon A content, modification/A rate, 5'UTR/CDS/3'UTR/lncRNA distribution
 ├── batch           → Run stats across a YAML species/sample manifest
 ├── motif           → Trinucleotide context (RAC/GAT/Others or all 16 3-mers)
-├── annotate-sites  → Per-site table: region, motif, gene, strand, ratio
+├── annotate-sites  → Per-site table: region, motif, gene, biotype, strand, score
 ├── metagene-bin    → Map sites to 5'UTR/CDS/3'UTR bins (BED12-based)
 ├── metagene-plot   → Draw smoothed metagene profile SVG/PDF
-├── ejc-triplet     → m6A enrichment around exon-junction-exon triplets
+├── ejc-triplet     → Modification enrichment around exon-junction-exon triplets
 ├── ejc-batch       → Batch EJC triplet analysis across species
 ├── ejc-plot        → Visualize EJC triplet results
-├── diff-m6a        → Differential m6A: gained/lost/hyper/hypo sites, GO lists
+├── diff-m6a        → Differential modification: gained/lost/hyper/hypo sites, GO lists
 ├── translate-cds   → Translate CDS FASTA → protein FASTA (for OrthoFinder)
 ├── extract-orthologs → Parse OrthoFinder output → pairwise ortholog TSVs
-├── conserve-pair   → Conserved m6A sites for one species pair
+├── conserve-pair   → Conserved sites for one species pair
 ├── summarize-conservation → Aggregate conserved-site results
 ├── orthology       → Integrated proteome preparation + OrthoFinder + conservation
 └── plot-chord      → Circos-style chord diagram of conservation summary
@@ -125,10 +133,17 @@ python -c "import plantm6a; from plantm6a.analysis import analyze; print('OK')"
 ## Quick Start
 
 ```bash
-# 1. Per-sample statistics (exon A content, m6A rate, regional distribution)
+# 0. Convert tool output to standard BED6 (skip if you already have BED6)
+plantm6a convert \
+  --format camseq \
+  --input report_sites/filtered/genome.tsv.gz \
+  --output sites.bed6 \
+  --min-coverage 10 --min-ratio 0.05 --max-pval 0.05
+
+# 1. Per-sample statistics (exon A content, modification rate, regional distribution)
 plantm6a stats \
   --genome genome.fa \
-  --gtf annotation.gtf \
+  --annotation annotation.gtf \
   --bed sites.bed6 \
   --output stats.tsv
 
@@ -141,7 +156,7 @@ plantm6a annotate-sites \
 
 # 3. Metagene profile (requires BED12 and bedtools)
 plantm6a metagene-bin \
-  --input sites.bed6 \
+  --bed sites.bed6 \
   --annotation transcripts.bed12 \
   --output metagene_bins.tsv \
   --strand --loc --bin 100
@@ -153,7 +168,7 @@ plantm6a metagene-plot \
 # 4. EJC triplet enrichment
 plantm6a ejc-triplet \
   --annotation transcripts.bed12 \
-  --m6a sites.bed6 \
+  --bed sites.bed6 \
   --output results/ejc_prefix \
   --window 50
 plantm6a ejc-plot \
@@ -162,7 +177,7 @@ plantm6a ejc-plot \
   --species-name Arabidopsis \
   --output-dir results/ejc_figures
 
-# 5. Differential m6A between WT and mutant
+# 5. Differential modification between WT and mutant
 plantm6a diff-m6a \
   --wt wt_sites.bed6 \
   --mut mut_sites.bed6 \
@@ -175,22 +190,29 @@ plantm6a diff-m6a \
 
 ## Input File Formats
 
+### Standard BED6 (accepted by all analysis commands)
+
+```
+chrom  start(0-based)  end  name  score  strand
+Chr1   1000            1001 site1 0.72   +
+Chr1   4523            4524 site2 0.45   -
+```
+
+Column 5 (`score`) meaning depends on the upstream method:
+- Single-base methods (miCLIP, CAMseq, GLORI, Nanopore): modification ratio (0–1)
+- Peak-based methods (MeRIP-seq / MACS2): signal intensity (fold enrichment or −log₁₀p)
+
+PlantM6A auto-detects the input type: if more than half of the BED intervals are wider than 1 bp, the file is treated as peak data and peak centres are used as representative positions. See [diff-m6a](#diff-m6a--differential-modification-analysis) for how peak vs. single-base mode affects differential analysis.
+
+### Other accepted formats
+
 | Format | Description |
 |--------|-------------|
-| **BED6** | m6A sites: `chrom start end name ratio strand`. Column 5 (ratio) = methylation ratio (0–1). Strand in column 6. |
 | **GTF / GFF3** | Gene annotation. Both formats accepted; auto-detected by extension. Gzip-compressed (`.gz`) files are supported. |
-| **FASTA** | Genome sequence. Index with `samtools faidx genome.fa` for motif commands. |
-| **BED12** | Transcript-level annotation for metagene and EJC analysis. Convert from GTF with `bedtools genePred` or `gtfToGenePred` + `genePredToBed`. |
+| **FASTA** | Genome sequence. Index with `samtools faidx genome.fa` before running `motif` or `annotate-sites`. |
+| **BED12** | Transcript-level annotation for metagene and EJC analysis. Convert from GTF with `gtfToGenePred` + `genePredToBed` or `bedtools`. |
 | **YAML config** | Batch species manifest. See `examples/species_config.example.yaml`. |
 | **Orthology manifest** | Multi-species workflow manifest. See `examples/orthology_manifest.example.yaml`. |
-
-### BED6 example
-
-```
-Chr1    1000    1001    site_1  0.72    +
-Chr1    4523    4524    site_2  0.45    -
-Chr2    8810    8811    site_3  0.91    +
-```
 
 ### Batch YAML example
 
@@ -210,24 +232,147 @@ species:
 
 ## Command Reference
 
+### `convert` — Format conversion
+
+Converts the native output of common RNA modification tools into a standard BED6 file. All downstream PlantM6A commands accept the resulting BED6 without further conversion.
+
+#### Supported source formats
+
+| `--format` value | Source tool | Input file |
+|-----------------|-------------|-----------|
+| `camseq` | m6A-CAMseq / trichromat `filter_sites` | `report_sites/filtered/*.tsv(.gz)` |
+| `macs2-narrowpeak` | MACS2 narrowPeak | `*.narrowPeak(.gz)` |
+| `macs2-broadpeak` | MACS2 broadPeak | `*.broadPeak(.gz)` |
+| `exomepeak2` | exomePeak2 | result TSV (with header) |
+| `m6anet` | m6Anet | genomic BED or native transcript-space TSV |
+| `pileup` | GLORI, MAZTER-seq, custom pileup | tab-separated pileup TSV |
+
+#### CAMseq
+
+The m6A-CAMseq pipeline (based on [trichromat](https://github.com/y9c/trichromat)) produces `report_sites/filtered/{reftype}.tsv.gz` files. Columns: `chrom pos motif Depth_<sample> Uncon_<sample> Ratio_<sample> Bg_<sample> pval_<sample>` (one set per sample). Position is 1-based; `convert` outputs 0-based BED.
+
+```bash
+plantm6a convert \
+  --format camseq \
+  --input report_sites/filtered/genome.tsv.gz \
+  --output sites.bed6 \
+  --min-coverage 10 \
+  --min-ratio 0.05 \
+  --max-pval 0.05 \
+  --sample sample1          # omit to aggregate all samples
+```
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--min-coverage` | 10 | Minimum read depth (Depth column) |
+| `--min-ratio` | 0.05 | Minimum modification ratio |
+| `--max-pval` | 0.05 | Maximum binomial p-value |
+| `--sample` | — | Use one specific sample; default takes the per-row max across all samples |
+
+Score column in output BED = mean modification ratio across selected samples.
+
+#### MACS2 narrowPeak
+
+```bash
+plantm6a convert \
+  --format macs2-narrowpeak \
+  --input peaks.narrowPeak \
+  --output peaks.bed6
+```
+
+When the summit offset column (col 10) is present and valid, the summit position is used as the representative point, producing a 1 bp BED interval. Otherwise, the full peak interval is kept. Score = `signalValue` (fold enrichment) by default; use `--use-int-score` for the MACS2 integer score (0–1000).
+
+#### MACS2 broadPeak
+
+```bash
+plantm6a convert \
+  --format macs2-broadpeak \
+  --input peaks.broadPeak \
+  --output peaks.bed6
+```
+
+Broad peaks have no summit column; the full interval is kept. Score = `signalValue`.
+
+#### exomePeak2
+
+```bash
+plantm6a convert \
+  --format exomepeak2 \
+  --input exomepeak2_results.tsv \
+  --output peaks.bed6 \
+  --min-padj 0.05 \
+  --score-col log2FC
+```
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--min-padj` | 0.05 | Adjusted p-value cutoff |
+| `--score-col` | `log2FC` | Column to use as BED score: `log2FC`, `score`, or `pvalue` |
+
+Coordinates are converted from 1-based (exomePeak2) to 0-based BED.
+
+#### m6Anet
+
+```bash
+plantm6a convert \
+  --format m6anet \
+  --input m6anet_site_proba.tsv \
+  --output sites.bed6 \
+  --min-prob 0.5
+```
+
+Accepts both genomic BED output and the native transcript-space TSV (`transcript_id / transcript_position / n_reads / probability_modified`). For the native format, `transcript_id` is used as the chromosome name and `transcript_position` as the coordinate; use the genomic BED output for genome-level analysis.
+
+#### Generic pileup (GLORI, MAZTER-seq, custom)
+
+```bash
+plantm6a convert \
+  --format pileup \
+  --input glori_output.tsv \
+  --output sites.bed6 \
+  --min-coverage 20 \
+  --min-ratio 0.1 \
+  --has-header \
+  --pos-base 1
+```
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--min-coverage` | 10 | Minimum coverage |
+| `--min-ratio` | 0.05 | Minimum modification ratio |
+| `--has-header` | off | Input has a header row |
+| `--pos-base` | 1 | Coordinate base of the position column (0 or 1) |
+
+Default column layout: `chrom(0) pos(1) strand(2) coverage(3) mod_count(4)`. Ratio = mod_count / coverage unless a ratio column is present at index 5.
+
+#### Common arguments (all formats)
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--mod-type` | `m6A` | Modification type label written to the output file header |
+
+---
+
 ### `stats` — Single-sample statistics
 
-**Principle.** Counts adenosine bases across all merged, non-overlapping exon regions of the genome, then counts how many m6A BED sites fall within those exons. The ratio (exon m6A sites / exon A count) gives the **m6A/A rate** — a normalized abundance measure that removes differences in exon A content between species and genome sizes. The module also calls `annotate-sites` internally to partition m6A sites into 5′ UTR, CDS, and 3′ UTR regions.
+**Principle.** Counts adenosine bases across all merged, non-overlapping exon regions of the genome, then counts how many BED sites fall within those exons. The ratio (exon sites / exon A count) gives the **modification/A rate** — a normalized abundance measure that removes differences in exon A content between species and genome sizes. The module also partitions sites into 5′ UTR, CDS, 3′ UTR, and lncRNA exon regions.
 
 ```bash
 plantm6a stats \
   --genome genome.fa \
-  --gtf annotation.gtf \
+  --annotation annotation.gtf \
   --bed sites.bed6 \
-  --output stats.tsv
+  --output stats.tsv \
+  --mod-type m6A
 ```
 
 | Argument | Required | Description |
 |----------|----------|-------------|
 | `--genome` | ✓ | Genome FASTA |
-| `--gtf` | ✓ | Annotation GTF or GFF3 |
-| `--bed` | ✓ | m6A sites BED6 |
+| `--annotation` / `--gtf` | ✓ | Annotation GTF or GFF3 |
+| `--bed` | ✓ | Modification sites BED6 |
 | `--output` | — | Key-value TSV output (printed to stdout if omitted) |
+| `--mod-type` | — | Modification type label (default: `m6A`) |
 
 **Key output metrics:**
 
@@ -238,17 +383,19 @@ plantm6a stats \
 | `A_percentage` | A% in exons |
 | `total_m6A_sites` | All BED sites |
 | `exon_m6A_sites` | Sites overlapping exons |
-| `m6A_per_1000A` | Normalized m6A abundance (primary rate) |
+| `m6A_per_1000A` | Normalized modification abundance |
 | `5utr_m6A_sites` | Sites in 5′ UTR |
 | `cds_m6A_sites` | Sites in CDS |
 | `3utr_m6A_sites` | Sites in 3′ UTR |
-| `3utr_percentage_of_transcript_regions` | 3′ UTR share of transcript-region sites |
+| `lncrna_exon_sites` | Sites in lncRNA exons |
+| `lncrna_exon_percentage` | lncRNA exon share of all sites |
+| `transcript_region_site_percentage` | mRNA-region sites as % of all sites |
 
 ---
 
 ### `batch` — Multi-species batch statistics
 
-Runs `stats` for every entry in a YAML config and writes one merged summary TSV. Useful for comparing m6A abundance and regional distribution across species in a single table.
+Runs `stats` for every entry in a YAML config and writes one merged summary TSV. Useful for comparing modification abundance and regional distribution across species in a single table.
 
 ```bash
 plantm6a batch \
@@ -274,8 +421,14 @@ plantm6a motif \
   --annotation annotation.gtf \
   --bed sites.bed6 \
   --mode simple \
-  --output motifs.tsv
+  --output motifs.tsv \
+  --mod-type m6A
 ```
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--mode` | `simple` | `simple` = RAC/GAT/Others; `complete` = all 16 3-mers |
+| `--mod-type` | `m6A` | Modification type label |
 
 Requires: `pysam`, indexed FASTA (`samtools faidx genome.fa`).
 
@@ -283,7 +436,7 @@ Requires: `pysam`, indexed FASTA (`samtools faidx genome.fa`).
 
 ### `annotate-sites` — Per-site annotation
 
-Produces one row per m6A BED site with region label, motif, gene assignment, strand, and ratio. The gene assignment resolves transcript overlaps using a scoring scheme that prefers coding over non-coding annotations.
+Produces one row per BED site with region label, motif, gene assignment, gene biotype, strand, and score. The gene assignment resolves transcript overlaps using a scoring scheme that prefers coding over non-coding annotations.
 
 ```bash
 plantm6a annotate-sites \
@@ -291,7 +444,8 @@ plantm6a annotate-sites \
   --annotation annotation.gtf \
   --bed sites.bed6 \
   --output sites_annotated.tsv \
-  --overlap-policy best
+  --overlap-policy best \
+  --mod-type m6A
 ```
 
 | Argument | Default | Description |
@@ -299,23 +453,36 @@ plantm6a annotate-sites \
 | `--fmt` | auto | Annotation format: `auto`, `gtf`, `gff` |
 | `--overlap-policy` | best | `best` = one transcript per site; `all` = all overlapping transcripts |
 | `--motif-window` | 2 | Bases each side of site for sequence context (2 → 5 bp context) |
+| `--mod-type` | `m6A` | Modification type label |
 
-**Output columns:** `site_index`, `chrom`, `start`, `end`, `position`, `bed_name`, `ratio`, `bed_strand`, `assigned_strand`, `motif`, `motif_type`, `sequence_context`, `region`, `gene_id`, `gene_name`, `transcript_id`, `transcript_position`, `overlap_count`, `annotation_status`
+**Output columns:** `site_index`, `chrom`, `start`, `end`, `position`, `bed_name`, `ratio`, `bed_strand`, `assigned_strand`, `motif`, `motif_type`, `sequence_context`, `region`, `gene_biotype`, `gene_id`, `gene_name`, `transcript_id`, `transcript_position`, `overlap_count`, `annotation_status`
 
-Region labels: `5utr`, `cds`, `3utr`, `intron`, `noncoding`, `intergenic`
+**Region labels:**
+
+| Label | Meaning |
+|-------|---------|
+| `5utr` | 5′ UTR of a protein-coding transcript |
+| `cds` | Coding sequence |
+| `3utr` | 3′ UTR |
+| `lncrna_exon` | Exon of a lncRNA / non-coding transcript with a known biotype |
+| `noncoding` | Exon of a transcript with no CDS and no recognized biotype |
+| `intron` | Within a transcript but not in any exon |
+| `intergenic` | Outside all annotated transcripts |
+
+Region priority (when a site overlaps multiple transcripts): `cds` > `5utr` > `3utr` > `lncrna_exon` > `noncoding` > `intron` > `intergenic`.
 
 ---
 
 ### `metagene-bin` / `metagene-plot` — Metagene profile
 
-**Principle.** The metagene plot shows the distribution of m6A sites across the normalized mRNA body. Each transcript is divided into three regions (5′ UTR, CDS, 3′ UTR), each subdivided into equal bins. Sites are assigned to bins via `bedtools intersect` and aggregated. The resulting profile reveals characteristic enrichment patterns, most notably the **stop-codon peak** near the CDS/3′ UTR boundary that is a hallmark of m6A in both plants and animals.
+**Principle.** The metagene plot shows the distribution of modification sites across the normalized mRNA body. Each transcript is divided into three regions (5′ UTR, CDS, 3′ UTR), each subdivided into equal bins. Sites are assigned to bins via `bedtools intersect` and aggregated. The resulting profile reveals characteristic enrichment patterns, most notably the **stop-codon peak** near the CDS/3′ UTR boundary that is a hallmark of m6A in both plants and animals.
 
-`metagene-bin` uses a BED12 annotation and BED6 m6A file and writes a region-bin table. `metagene-plot` reads that table and renders an SVG/PDF profile.
+`metagene-bin` uses a BED12 annotation and BED6 site file and writes a region-bin table. `metagene-plot` reads that table and renders an SVG/PDF profile.
 
 ```bash
 # Step 1: bin sites
 plantm6a metagene-bin \
-  --input sites.bed6 \
+  --bed sites.bed6 \
   --annotation transcripts.bed12 \
   --output metagene_bins.tsv \
   --strand \
@@ -331,6 +498,8 @@ plantm6a metagene-plot \
 
 | `metagene-bin` argument | Default | Description |
 |------------------------|---------|-------------|
+| `--bed` / `--input` | — | Modification sites BED6 |
+| `--annotation` | — | BED12 transcript annotation |
 | `--strand` | off | Strand-specific bedtools intersection |
 | `--loc` | off | Count site locations (recommended); mutually exclusive with `--rpm` |
 | `--pct` | off | Normalize bins as percentage of all sites |
@@ -351,18 +520,18 @@ Requires: `bedtools` on PATH, `matplotlib`, `scipy`.
 
 ### `ejc-triplet` / `ejc-batch` / `ejc-plot` — Exon-Junction Complex enrichment
 
-**Principle.** The Exon Junction Complex (EJC) is deposited ~20–24 nt upstream of exon-exon junctions during splicing. EJC components influence mRNA export, translation, and nonsense-mediated decay. This module tests whether m6A is enriched in the vicinity of exon-exon junctions, specifically examining **exon-junction-exon triplets**:
+**Principle.** The Exon Junction Complex (EJC) is deposited ~20–24 nt upstream of exon-exon junctions during splicing. EJC components influence mRNA export, translation, and nonsense-mediated decay. This module tests whether modification sites are enriched in the vicinity of exon-exon junctions, specifically examining **exon-junction-exon triplets**:
 
 - **Internal junctions**: junctions between non-terminal exons
 - **Last junctions**: the junction between the penultimate and final exon
 
-For each junction, the analysis computes the m6A likelihood (m6A site count normalized by A content) at each position within a window, and compares level (raw m6A count) and likelihood profiles at ±window distance from the junction. The expected result for EJC-associated m6A is an elevated m6A signal in the region 20–50 nt upstream of junctions.
+For each junction, the analysis computes the modification likelihood (site count normalized by A content) at each position within a window, and compares level (raw count) and likelihood profiles at ±window distance from the junction.
 
 ```bash
 # Single species
 plantm6a ejc-triplet \
   --annotation transcripts.bed12 \
-  --m6a sites.bed6 \
+  --bed sites.bed6 \
   --output results/arabidopsis_ejc \
   --window 50 \
   --upstream 500 \
@@ -385,6 +554,8 @@ plantm6a ejc-plot \
   --x-limit 1000
 ```
 
+**Note:** `--bed` and `--m6a` / `-m` are accepted as aliases for the modification site file.
+
 **Built-in species map** (used by `ejc-batch` without `--map-file`): human, arabidopsis, rice, maize, soybean, tomato, tobacco, potato, cucumber, marchantia, chlamydomonas, fly.
 
 Custom map file format (`--map-file`):
@@ -395,29 +566,30 @@ rice            IRGSP.bed12         Nip_m6a.bed6
 ```
 
 **EJC output files** (per species):
-- `*_internal_junctions.txt` — per-position m6A level/likelihood for internal junctions
+- `*_internal_junctions.txt` — per-position level/likelihood for internal junctions
 - `*_last_junctions.txt` — same for last junctions
 
 **EJC plot outputs** (SVG per species):
-- `junction_m6a_level.svg` — raw m6A count profile
-- `junction_m6a_likelihood.svg` — A-normalized m6A likelihood
-- `junction_combined.svg` — combined view
-- `level_comparison.svg` — internal vs last junction level comparison
-- `likelihood_comparison.svg` — internal vs last junction likelihood comparison
+- `junction_m6a_level.svg`, `junction_m6a_likelihood.svg`, `junction_combined.svg`
+- `level_comparison.svg`, `likelihood_comparison.svg`
 
 ---
 
-### `diff-m6a` — Differential m6A analysis
+### `diff-m6a` — Differential modification analysis
 
-**Principle.** Identifies m6A sites that change between two conditions (e.g., wild-type vs. writer-complex mutant). Sites are matched by exact genomic position (`chrom`, BED `start`, strand). Each matched position is classified as:
+**Principle.** Identifies modification sites that change between two conditions (e.g., wild-type vs. writer-complex mutant).
+
+**Single-base mode** (default for single-base BED): sites are matched by exact genomic position (`chrom`, `start`, `strand`). Each matched position is classified using both a fold-change threshold and a ratio-difference threshold.
+
+**Peak mode** (auto-detected when BED intervals are wider than 1 bp): peaks are matched by interval overlap rather than exact position. Only the fold-change threshold is applied to signal scores; the ratio threshold is ignored because peak scores are not modification ratios.
 
 | Status | Definition |
 |--------|-----------|
-| `shared` | Site present in both conditions |
-| `hyper` | Shared; ratio increases by ≥ `fc_threshold`-fold AND ratio difference ≥ `ratio_threshold` |
-| `hypo` | Shared; ratio decreases by ≥ `fc_threshold`-fold AND ratio difference ≥ `ratio_threshold` |
-| `mut_only` | Site present only in mutant/treatment |
-| `wt_only` | Site present only in WT/control |
+| `shared` | Site/peak present in both conditions, below both thresholds |
+| `hyper_in_mut` | Signal significantly higher in mutant/treatment |
+| `hypo_in_mut` | Signal significantly lower in mutant/treatment |
+| `mut_only` | Site/peak present only in mutant/treatment |
+| `wt_only` | Site/peak present only in WT/control |
 
 Gene-level summarization aggregates site statuses per gene. GO input files list gene IDs for each category, ready for enrichment analysis.
 
@@ -430,27 +602,29 @@ plantm6a diff-m6a \
   --wt-name WT \
   --mut-name muttl3 \
   --ratio-threshold 0.1 \
-  --fc-threshold 1.5
+  --fc-threshold 1.5 \
+  --mod-type m6A
 ```
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--ratio-threshold` | 0.1 | Minimum ratio difference for hyper/hypo classification |
+| `--ratio-threshold` | 0.1 | Minimum ratio difference for hyper/hypo (single-base mode only; ignored for peak input) |
 | `--fc-threshold` | 1.5 | Minimum fold-change for hyper/hypo classification |
 | `--no-plots` | off | Skip figure generation |
+| `--mod-type` | `m6A` | Modification type label |
 
 **Output files** (all under `--output` directory):
 
 | File | Contents |
 |------|---------|
-| `diff_m6a_all.tsv` | All positions: chrom, start, strand, wt_ratio, mut_ratio, status, region, gene_id |
+| `diff_m6a_all.tsv` | All positions: chrom, pos, strand, wt_ratio, mut_ratio, diff, log2fc, status, region, gene_id |
 | `diff_m6a_by_region.tsv` | Site counts grouped by region × status |
 | `diff_m6a_by_gene.tsv` | Per-gene site-status breakdown |
 | `diff_m6a_summary.tsv` | Overall counts per status |
 | `go_input/gained_genes.txt` | Gene IDs with `mut_only` sites |
 | `go_input/lost_genes.txt` | Gene IDs with `wt_only` sites |
-| `go_input/hyper_genes.txt` | Gene IDs with hyper sites |
-| `go_input/hypo_genes.txt` | Gene IDs with hypo sites |
+| `go_input/hyper_genes.txt` | Gene IDs with `hyper_in_mut` sites |
+| `go_input/hypo_genes.txt` | Gene IDs with `hypo_in_mut` sites |
 | `figures/` | Distribution plots, scatter plots, regional bar charts |
 
 Requires: `matplotlib`, `scipy`, `seaborn`, `intervaltree`.
@@ -459,7 +633,7 @@ Requires: `matplotlib`, `scipy`, `seaborn`, `intervaltree`.
 
 ### `translate-cds` / `extract-orthologs` — Orthology preparation
 
-**Principle.** Cross-species conservation analysis requires a 1-to-1 or 1-to-many ortholog map. OrthoFinder infers orthogroups from protein sequences by all-vs-all BLAST/DIAMOND comparison followed by graph clustering. PlantM6A provides two helper commands:
+**Principle.** Cross-species conservation analysis requires a 1-to-1 or 1-to-many ortholog map. OrthoFinder infers orthogroups from protein sequences by all-vs-all DIAMOND/BLAST comparison followed by graph clustering. PlantM6A provides two helper commands:
 
 - `translate-cds`: translates CDS FASTA records to protein FASTA for OrthoFinder input
 - `extract-orthologs`: parses OrthoFinder's `Orthogroups.tsv` and `Orthologues/` directory into one pairwise TSV per species pair
@@ -479,14 +653,14 @@ plantm6a extract-orthologs \
 
 ---
 
-### `conserve-pair` / `summarize-conservation` — Conserved m6A sites
+### `conserve-pair` / `summarize-conservation` — Conserved modification sites
 
-**Principle.** An m6A site is "conserved" between species A and B when:
-1. Both species have an m6A site
+**Principle.** A modification site is "conserved" between species A and B when:
+1. Both species have a modification site
 2. The sites reside in orthologous genes (from OrthoFinder)
 3. The positions correspond — assessed by pairwise sequence alignment of the two transcript sequences using Smith-Waterman (parasail) or Needleman-Wunsch (Biopython)
 
-The alignment maps the genomic coordinate of each m6A site in species A to the equivalent transcript position in species B, then checks whether species B carries a site within a tolerance window (`TOLERANCE = 1` nt by default). This positional conservation criterion is stricter than simply requiring orthologous genes to have m6A.
+The alignment maps the genomic coordinate of each site in species A to the equivalent transcript position in species B, then checks whether species B carries a site within a tolerance window (`TOLERANCE = 1` nt by default). This positional conservation criterion is stricter than simply requiring orthologous genes to both have modification.
 
 ```bash
 # One species pair
@@ -521,7 +695,7 @@ Requires: `parasail` (or Biopython), `samtools` for FASTA extraction.
 
 ### `orthology` subcommands — Integrated orthology workflow
 
-The integrated workflow automates all steps from raw genome/annotation files to pairwise ortholog tables (and optionally to conserved m6A sites) in one command.
+The integrated workflow automates all steps from raw genome/annotation files to pairwise ortholog tables (and optionally to conserved sites) in one command.
 
 **Workflow stages:**
 1. **prepare** — Run `gffread` to extract CDS FASTA, translate to protein, pick the longest valid isoform per gene, write `preparation/` per species
@@ -566,7 +740,7 @@ species:
     annotation: /data/IRGSP.gtf
     bed: /data/Nip_m6a.bed6
 
-conservation_pairs:            # optional; pairs to analyze for conserved m6A
+conservation_pairs:            # optional; pairs to analyze for conserved sites
   - [arabidopsis, rice]
   - [arabidopsis, maize]
 ```
@@ -577,7 +751,7 @@ Requires: `gffread`, `orthofinder` on PATH.
 
 ### `plot-chord` — Chord diagram
 
-Plots a Circos-style chord diagram showing the number of conserved m6A sites between species pairs, colored by transcript region (5′ UTR, CDS, 3′ UTR).
+Plots a Circos-style chord diagram showing the number of conserved modification sites between species pairs, colored by transcript region (5′ UTR, CDS, 3′ UTR).
 
 ```bash
 plantm6a plot-chord \
@@ -606,6 +780,26 @@ result = analyze(
 )
 print(result["m6A_per_1000A"])
 print(result["5utr_m6A_sites"], result["cds_m6A_sites"], result["3utr_m6A_sites"])
+print(result["lncrna_exon_sites"])   # lncRNA exon sites
+
+# Format conversion
+from plantm6a.analysis.convert import convert_camseq, convert_macs2_narrowpeak
+
+convert_camseq(
+    input_path="report_sites/filtered/genome.tsv.gz",
+    output_path="sites.bed6",
+    min_depth=10,
+    min_ratio=0.05,
+    max_pval=0.05,
+    mod_type="m6A",
+)
+
+convert_macs2_narrowpeak(
+    input_path="peaks.narrowPeak",
+    output_path="peaks.bed6",
+    use_signal=True,       # score = signalValue (fold enrichment)
+    mod_type="m6A",
+)
 
 # Motif analysis
 from plantm6a.analysis import analyze_motifs
@@ -630,9 +824,9 @@ rows = annotate_m6a_sites(
     verbose=False,
 )
 for row in rows[:5]:
-    print(row["region"], row["motif"], row["ratio"])
+    print(row["region"], row["gene_biotype"], row["motif"], row["ratio"])
 
-# Differential m6A
+# Differential modification
 from plantm6a.analysis.differential import run_differential_m6a
 
 run_differential_m6a(
@@ -646,6 +840,7 @@ run_differential_m6a(
     fold_change_threshold=1.5,
     make_plots=True,
 )
+# Works identically with peak BED files — mode is auto-detected
 
 # EJC triplet analysis
 from plantm6a.analysis.ejc import run_ejc_triplet, plot_ejc_triplet
@@ -682,10 +877,11 @@ analyze_species_pair(
 
 | Command | File | Description |
 |---------|------|-------------|
+| `convert` | `*.bed6` | Standard BED6 with header comment recording source format and mod type |
 | `stats` | `*.tsv` | Key-value table of all statistics metrics |
 | `batch` | `*.tsv` | One row per species, all metrics as columns |
 | `motif` | `*.tsv` | Motif counts and percentages |
-| `annotate-sites` | `*.tsv` | Per-site annotation table (19 columns) |
+| `annotate-sites` | `*.tsv` | Per-site annotation table (20 columns including `gene_biotype`) |
 | `metagene-bin` | `*_bins.tsv` | Region × bin matrix |
 | `metagene-plot` | `*.svg`, `*.pdf` | Metagene profile figures |
 | `ejc-triplet` | `*_internal_junctions.txt`, `*_last_junctions.txt` | Per-position level/likelihood table |
@@ -704,13 +900,14 @@ plantm6a/
 ├── plantm6a/                 Python package
 │   ├── cli.py                Command-line entry points
 │   ├── analysis/
-│   │   ├── statistics.py     Exon A content and m6A/A rate
+│   │   ├── convert.py        Format conversion (CAMseq, MACS2, exomePeak2, m6Anet, pileup)
+│   │   ├── statistics.py     Exon A content and modification/A rate
 │   │   ├── batch.py          Batch statistics
 │   │   ├── motif.py          Trinucleotide motif analysis
-│   │   ├── site_annotation.py Per-site region/gene annotation
+│   │   ├── site_annotation.py Per-site region/gene/biotype annotation
 │   │   ├── metagene.py       Metagene binning and plotting
 │   │   ├── ejc.py            Exon-junction triplet analysis
-│   │   ├── differential.py   Differential m6A analysis
+│   │   ├── differential.py   Differential modification analysis (single-base + peak)
 │   │   ├── conservation/     Conserved site analysis modules
 │   │   └── orthology/        OrthoFinder workflow automation
 │   ├── utils/
