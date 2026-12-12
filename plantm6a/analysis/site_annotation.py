@@ -27,6 +27,7 @@ OUTPUT_COLUMNS = [
     "motif_type",
     "sequence_context",
     "region",
+    "gene_biotype",
     "gene_id",
     "gene_name",
     "transcript_id",
@@ -39,9 +40,10 @@ REGION_PRIORITY = {
     "cds": 0,
     "5utr": 1,
     "3utr": 2,
-    "noncoding": 3,
-    "intron": 4,
-    "intergenic": 5,
+    "lncrna_exon": 3,
+    "noncoding": 4,
+    "intron": 5,
+    "intergenic": 6,
 }
 
 
@@ -116,6 +118,7 @@ def make_annotation_candidate(site, model, tx_pos, region, status, overlap_count
     return {
         "assigned_strand": model.strand,
         "region": region,
+        "gene_biotype": getattr(model, "gene_biotype", "") or "",
         "gene_id": model.gene_id,
         "gene_name": model.gene_name,
         "transcript_id": model.tid,
@@ -150,6 +153,7 @@ def annotate_region(site, models, binned_index, overlap_policy="best"):
         return [{
             "assigned_strand": site["bed_strand"] or "+",
             "region": "intergenic",
+            "gene_biotype": "",
             "gene_id": "",
             "gene_name": "",
             "transcript_id": "",
@@ -209,21 +213,29 @@ def summarize_m6a_regions(annotation_path, bed_path, annotation_format="auto"):
         region_counts[annotation["region"]] += 1
 
     transcript_region_sites = sum(region_counts[region] for region in ("5utr", "cds", "3utr"))
+    lncrna_sites = region_counts.get("lncrna_exon", 0)
     summary = {
-        "transcript_region_m6A_sites": transcript_region_sites,
+        # canonical keys (mod-type agnostic)
+        "transcript_region_modification_sites": transcript_region_sites,
         "transcript_region_site_percentage": (
             transcript_region_sites / total_sites * 100 if total_sites else 0
         ),
+        "lncrna_exon_sites": lncrna_sites,
+        "lncrna_exon_percentage": (lncrna_sites / total_sites * 100 if total_sites else 0),
     }
     for region in ("5utr", "cds", "3utr"):
         count = region_counts[region]
-        summary[f"{region}_m6A_sites"] = count
+        summary[f"{region}_modification_sites"] = count
         summary[f"{region}_percentage_of_transcript_regions"] = (
             count / transcript_region_sites * 100 if transcript_region_sites else 0
         )
         summary[f"{region}_percentage_of_all_sites"] = (
             count / total_sites * 100 if total_sites else 0
         )
+    # backward-compatible aliases (m6A-named keys)
+    summary["transcript_region_m6A_sites"] = transcript_region_sites
+    for region in ("5utr", "cds", "3utr"):
+        summary[f"{region}_m6A_sites"] = summary[f"{region}_modification_sites"]
     return summary
 
 

@@ -332,6 +332,36 @@ def run_diff_m6a(args):
     )
 
 
+def run_convert(args):
+    from plantm6a.analysis.convert import SUPPORTED_FORMATS
+    fmt = args.format.lower().replace("_", "-")
+    if fmt not in SUPPORTED_FORMATS:
+        raise SystemExit(f"Unsupported format '{args.format}'. "
+                         f"Choices: {', '.join(SUPPORTED_FORMATS)}")
+    fn = SUPPORTED_FORMATS[fmt]
+    kwargs = {"input_path": args.input, "output_path": args.output,
+              "mod_type": args.mod_type, "verbose": True}
+    # per-format optional args
+    if fmt == "camseq":
+        if args.min_coverage is not None: kwargs["min_depth"]  = args.min_coverage
+        if args.min_ratio    is not None: kwargs["min_ratio"]  = args.min_ratio
+        if args.max_pval     is not None: kwargs["max_pval"]   = args.max_pval
+        if args.sample       is not None: kwargs["sample"]     = args.sample
+    elif fmt in ("macs2-narrowpeak", "macs2-broadpeak"):
+        kwargs["use_signal"] = not args.use_int_score
+    elif fmt == "exomepeak2":
+        if args.min_padj     is not None: kwargs["min_padj"]   = args.min_padj
+        if args.score_col    is not None: kwargs["score_col"]  = args.score_col
+    elif fmt == "m6anet":
+        if args.min_prob     is not None: kwargs["min_prob"]   = args.min_prob
+    elif fmt == "pileup":
+        if args.min_coverage is not None: kwargs["min_coverage"] = args.min_coverage
+        if args.min_ratio    is not None: kwargs["min_ratio"]    = args.min_ratio
+        if args.has_header:               kwargs["has_header"]   = True
+        if args.pos_base     is not None: kwargs["pos_base"]     = args.pos_base
+    fn(**kwargs)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         description="PlantM6A: a toolkit for plant m6A RNA modification analysis"
@@ -343,8 +373,9 @@ def build_parser():
     )
     stats_parser.add_argument("--genome", required=True, help="Genome FASTA file")
     stats_parser.add_argument("--annotation", "--gtf", dest="annotation", required=True, help="Annotation GTF/GFF file")
-    stats_parser.add_argument("--bed", required=True, help="m6A sites BED file")
+    stats_parser.add_argument("--bed", required=True, help="Modification sites BED file")
     stats_parser.add_argument("--output", help="Optional key-value TSV output")
+    stats_parser.add_argument("--mod-type", default="m6A", help="Modification type label (m6A, m5C, Psi, ...)")
     stats_parser.set_defaults(func=run_stats)
 
     batch_parser = subparsers.add_parser(
@@ -359,21 +390,23 @@ def build_parser():
     )
     motif_parser.add_argument("--genome", required=True, help="Genome FASTA file")
     motif_parser.add_argument("--annotation", required=True, help="Annotation GTF/GFF file")
-    motif_parser.add_argument("--bed", required=True, help="m6A sites BED file")
+    motif_parser.add_argument("--bed", required=True, help="Modification sites BED file")
     motif_parser.add_argument(
         "--mode", choices=["simple", "complete"], default="simple",
         help="Motif mode: simple RAC/GAT/Others or complete 16 centered-A 3-mers",
     )
     motif_parser.add_argument("--output", help="Optional key-value TSV output")
+    motif_parser.add_argument("--mod-type", default="m6A", help="Modification type label (m6A, m5C, Psi, ...)")
     motif_parser.set_defaults(func=run_motif)
 
     annotate_parser = subparsers.add_parser(
-        "annotate-sites", help="Annotate each BED m6A site with region, motif, gene, strand, and ratio"
+        "annotate-sites", help="Annotate each BED modification site with region, motif, gene, strand, and score"
     )
     annotate_parser.add_argument("--genome", required=True, help="Genome FASTA file")
     annotate_parser.add_argument("--annotation", required=True, help="Annotation GTF/GFF file")
-    annotate_parser.add_argument("--bed", required=True, help="m6A sites BED file")
+    annotate_parser.add_argument("--bed", required=True, help="Modification sites BED file")
     annotate_parser.add_argument("--output", required=True, help="Annotated per-site TSV output")
+    annotate_parser.add_argument("--mod-type", default="m6A", help="Modification type label (m6A, m5C, Psi, ...)")
     annotate_parser.add_argument(
         "--fmt", choices=["auto", "gtf", "gff"], default="auto",
         help="Annotation format; default auto-detects from file extension",
@@ -553,7 +586,28 @@ def build_parser():
     diff_parser.add_argument("--ratio-threshold", type=float, default=0.1, help="Minimum ratio difference for hyper/hypo calls (single-base mode only; ignored for peak input)")
     diff_parser.add_argument("--fc-threshold", type=float, default=1.5, help="Minimum fold-change for hyper/hypo calls")
     diff_parser.add_argument("--no-plots", action="store_true", help="Skip figure generation")
+    diff_parser.add_argument("--mod-type", default="m6A", help="Modification type label recorded in outputs (m6A, m5C, Psi, ...)")
     diff_parser.set_defaults(func=run_diff_m6a)
+
+    convert_parser = subparsers.add_parser(
+        "convert", help="Convert tool outputs (CAMseq, MACS2, exomePeak2, m6Anet, pileup) to standard BED6"
+    )
+    convert_parser.add_argument("--format", required=True,
+                                help="Source format: camseq, macs2-narrowpeak, macs2-broadpeak, exomepeak2, m6anet, pileup")
+    convert_parser.add_argument("--input", required=True, help="Input file from the source tool")
+    convert_parser.add_argument("--output", required=True, help="Output BED6 file")
+    convert_parser.add_argument("--mod-type", default="m6A", help="Modification type label recorded in the output header")
+    convert_parser.add_argument("--min-coverage", type=int, help="Minimum coverage/depth filter (camseq, pileup)")
+    convert_parser.add_argument("--min-ratio", type=float, help="Minimum modification ratio filter (camseq, pileup)")
+    convert_parser.add_argument("--max-pval", type=float, help="Maximum p-value filter (camseq)")
+    convert_parser.add_argument("--sample", help="CAMseq sample name to use; default aggregates all samples")
+    convert_parser.add_argument("--min-padj", type=float, help="exomePeak2 adjusted p-value cutoff")
+    convert_parser.add_argument("--score-col", help="exomePeak2 column to use as BED score (log2FC, score, pvalue)")
+    convert_parser.add_argument("--min-prob", type=float, help="m6Anet probability cutoff")
+    convert_parser.add_argument("--use-int-score", action="store_true", help="MACS2: use col5 integer score instead of signalValue")
+    convert_parser.add_argument("--has-header", action="store_true", help="pileup: input has a header row")
+    convert_parser.add_argument("--pos-base", type=int, choices=[0, 1], help="pileup: coordinate base of pos column")
+    convert_parser.set_defaults(func=run_convert)
 
     return parser
 

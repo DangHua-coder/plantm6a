@@ -40,9 +40,9 @@ GAP_EXT = -1
 
 class TranscriptModel:
     """存储一个转录本的完整结构"""
-    __slots__ = ['tid', 'chrom', 'strand', 'exons', 'cds_intervals', 'gene_id', 'gene_name']
+    __slots__ = ['tid', 'chrom', 'strand', 'exons', 'cds_intervals', 'gene_id', 'gene_name', 'gene_biotype']
 
-    def __init__(self, tid, chrom, strand, gene_id=None, gene_name=None):
+    def __init__(self, tid, chrom, strand, gene_id=None, gene_name=None, gene_biotype=None):
         self.tid = tid
         self.chrom = chrom
         self.strand = strand
@@ -50,6 +50,7 @@ class TranscriptModel:
         self.cds_intervals = []
         self.gene_id = gene_id or tid
         self.gene_name = gene_name or self.gene_id
+        self.gene_biotype = gene_biotype or ""
 
     def finalize(self):
         """排序并去重"""
@@ -116,6 +117,7 @@ def parse_annotation(annot_path, fmt='gtf', sanitize_ids=False):
     models = {}
     transcript_to_gene = {}
     transcript_to_name = {}
+    transcript_to_biotype = {}
 
     def _norm(value):
         return sanitize_transcript_id(value) if sanitize_ids else value
@@ -139,31 +141,37 @@ def parse_annotation(annot_path, fmt='gtf', sanitize_ids=False):
                 tid = _norm(attr.get('transcript_id'))
                 gene_id = _norm(attr.get('gene_id')) or tid
                 gene_name = _norm(attr.get('gene_name') or attr.get('gene') or attr.get('gene_symbol')) or gene_id
+                gene_biotype = attr.get('gene_biotype') or attr.get('gene_type') or attr.get('transcript_biotype') or attr.get('transcript_type') or ""
             else:
                 attr = parse_gff3_attrs(attrs)
-                if feat in ('mRNA', 'transcript'):
+                if feat in ('mRNA', 'transcript', 'lnc_RNA', 'ncRNA', 'tRNA', 'rRNA', 'snoRNA', 'miRNA'):
                     tid = _norm(attr.get('ID') or attr.get('transcript_id'))
                     gene_id = _norm(attr.get('Parent') or attr.get('gene_id') or attr.get('gene')) or tid
                     gene_name = _norm(attr.get('Name') or attr.get('gene_name')) or gene_id
+                    gene_biotype = attr.get('biotype') or attr.get('gene_biotype') or attr.get('transcript_type') or (feat if feat != 'mRNA' else "") or ""
                     if tid:
                         transcript_to_gene[tid] = gene_id
                         transcript_to_name[tid] = gene_name
+                        transcript_to_biotype[tid] = gene_biotype
                     continue
                 parent = _norm(attr.get('Parent', '').split(',')[0]) if attr.get('Parent') else None
                 tid = _norm(attr.get('transcript_id')) or parent or _norm(attr.get('ID'))
                 gene_id = _norm(attr.get('gene_id') or attr.get('gene')) or transcript_to_gene.get(tid) or tid
                 gene_name = _norm(attr.get('Name') or attr.get('gene_name')) or transcript_to_name.get(tid) or gene_id
+                gene_biotype = attr.get('biotype') or attr.get('gene_biotype') or transcript_to_biotype.get(tid) or ""
 
             if feat not in ('exon', 'CDS') or not tid:
                 continue
 
             if tid not in models:
-                models[tid] = TranscriptModel(tid, chrom, strand, gene_id, gene_name)
+                models[tid] = TranscriptModel(tid, chrom, strand, gene_id, gene_name, gene_biotype)
             else:
                 if gene_id and (not models[tid].gene_id or models[tid].gene_id == tid):
                     models[tid].gene_id = gene_id
                 if gene_name and (not models[tid].gene_name or models[tid].gene_name == models[tid].gene_id):
                     models[tid].gene_name = gene_name
+                if gene_biotype and not models[tid].gene_biotype:
+                    models[tid].gene_biotype = gene_biotype
 
             if feat == 'exon':
                 models[tid].exons.append((start, end))
@@ -262,6 +270,10 @@ def classify_region_plus(tx_pos, model):
     """正链：判断区域"""
     cds_start, cds_end = cds_to_tx_pos_plus(model)
     if cds_start is None or cds_end is None:
+        # 无 CDS → 判断是否为 lncRNA / ncRNA（有 biotype 且非 protein_coding）
+        biotype = getattr(model, 'gene_biotype', '') or ''
+        if biotype and 'protein_coding' not in biotype and 'mRNA' not in biotype:
+            return 'lncrna_exon'
         return 'noncoding'
     if tx_pos < cds_start:
         return '5utr'
@@ -275,6 +287,9 @@ def classify_region_minus(tx_pos, model):
     """负链：判断区域"""
     cds_start, cds_end = cds_to_tx_pos_minus(model)
     if cds_start is None or cds_end is None:
+        biotype = getattr(model, 'gene_biotype', '') or ''
+        if biotype and 'protein_coding' not in biotype and 'mRNA' not in biotype:
+            return 'lncrna_exon'
         return 'noncoding'
     if tx_pos < cds_start:
         return '5utr'
