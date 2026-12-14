@@ -311,6 +311,52 @@ def run_ejc_plot(args):
     )
 
 
+def run_stats_plot(args):
+    from plantm6a.analysis.plot_stats import plot_stats
+    plot_stats(
+        input_files=args.input,
+        labels=args.labels,
+        output_dir=args.output_dir,
+        style=args.style,
+        mod_type=args.mod_type,
+        verbose=True,
+    )
+
+
+def run_motif_plot(args):
+    from plantm6a.analysis.plot_motif import plot_motif
+    plot_motif(
+        input_files=args.input,
+        labels=args.labels,
+        output_dir=args.output_dir,
+        mode=args.mode,
+        mod_type=args.mod_type,
+        verbose=True,
+    )
+
+
+def run_annotate_plot(args):
+    from plantm6a.analysis.plot_annotation import plot_annotation
+    plot_annotation(
+        input_file=args.input,
+        output_dir=args.output_dir,
+        species_name=args.species_name,
+        mod_type=args.mod_type,
+        verbose=True,
+    )
+
+
+def run_conservation_plot(args):
+    from plantm6a.analysis.plot_conservation import plot_conservation
+    plot_conservation(
+        summary_dir=args.summary_dir,
+        output_dir=args.output_dir,
+        min_sites=args.min_sites,
+        mod_type=args.mod_type,
+        verbose=True,
+    )
+
+
 def run_diff_m6a(args):
     run_differential_m6a = _require_import(
         lambda: __import__(
@@ -608,6 +654,47 @@ def build_parser():
     convert_parser.add_argument("--has-header", action="store_true", help="pileup: input has a header row")
     convert_parser.add_argument("--pos-base", type=int, choices=[0, 1], help="pileup: coordinate base of pos column")
     convert_parser.set_defaults(func=run_convert)
+
+    stats_plot_parser = subparsers.add_parser(
+        "stats-plot", help="Plot regional distribution and modification rate from stats TSV output"
+    )
+    stats_plot_parser.add_argument("--input", nargs="+", required=True, help="One or more stats TSV files")
+    stats_plot_parser.add_argument("--labels", nargs="+", required=True, help="Sample labels (same order as --input)")
+    stats_plot_parser.add_argument("--output-dir", required=True, help="Output directory for figures")
+    stats_plot_parser.add_argument("--style", choices=["bar", "pie"], default="bar", help="Plot style")
+    stats_plot_parser.add_argument("--mod-type", default="m6A", help="Modification type label")
+    stats_plot_parser.set_defaults(func=run_stats_plot)
+
+    motif_plot_parser = subparsers.add_parser(
+        "motif-plot", help="Plot trinucleotide motif distribution from motif TSV output"
+    )
+    motif_plot_parser.add_argument("--input", nargs="+", required=True, help="One or more motif TSV files")
+    motif_plot_parser.add_argument("--labels", nargs="+", required=True, help="Sample labels (same order as --input)")
+    motif_plot_parser.add_argument("--output-dir", required=True, help="Output directory for figures")
+    motif_plot_parser.add_argument("--mode", choices=["simple", "complete"], default="simple",
+                                   help="simple = RAC/GAT/Others; complete = all 16 3-mers")
+    motif_plot_parser.add_argument("--mod-type", default="m6A", help="Modification type label")
+    motif_plot_parser.set_defaults(func=run_motif_plot)
+
+    annotate_plot_parser = subparsers.add_parser(
+        "annotate-plot", help="Plot region and biotype distribution from annotate-sites TSV output"
+    )
+    annotate_plot_parser.add_argument("--input", required=True, help="annotate-sites TSV output file")
+    annotate_plot_parser.add_argument("--output-dir", required=True, help="Output directory for figures")
+    annotate_plot_parser.add_argument("--species-name", default="", help="Species label for figure titles")
+    annotate_plot_parser.add_argument("--mod-type", default="m6A", help="Modification type label")
+    annotate_plot_parser.set_defaults(func=run_annotate_plot)
+
+    conservation_plot_parser = subparsers.add_parser(
+        "conservation-plot", help="Plot conserved site summary from summarize-conservation output"
+    )
+    conservation_plot_parser.add_argument("--summary-dir", required=True,
+                                          help="Directory containing pair_region_breakdown.tsv and pair_summary.tsv")
+    conservation_plot_parser.add_argument("--output-dir", required=True, help="Output directory for figures")
+    conservation_plot_parser.add_argument("--min-sites", type=int, default=0,
+                                          help="Skip species pairs with fewer conserved sites than this")
+    conservation_plot_parser.add_argument("--mod-type", default="m6A", help="Modification type label")
+    conservation_plot_parser.set_defaults(func=run_conservation_plot)
 
     return parser
 
