@@ -37,29 +37,37 @@ setup(
     install_requires=[
         "numpy>=1.21.0",
         "pandas>=1.3.0",
-        "pyyaml>=5.4",
-        "matplotlib>=3.5.0",
-        "scipy>=1.7.0",
-        "seaborn>=0.11.0",
-        "pysam>=0.19.0",
-        "intervaltree>=3.1.0",
     ],
     extras_require={
-        "conservation": ["parasail>=1.3.0"],
-        "visualization": [
+        # per-feature extras: install only what you use
+        "stats": [],
+        "motif": ["pysam>=0.19.0"],
+        "annotate": ["pysam>=0.19.0"],
+        "batch": ["pyyaml>=5.4"],
+        "metagene": [
             "matplotlib>=3.5.0",
             "scipy>=1.7.0",
-            "seaborn>=0.11.0",
-            "scikit-learn>=1.0.0",
         ],
+        "ejc": ["matplotlib>=3.5.0"],
         "diff": [
             "matplotlib>=3.5.0",
             "scipy>=1.7.0",
             "seaborn>=0.11.0",
             "intervaltree>=3.1.0",
         ],
+        "convert": [],
+        "conservation": ["parasail>=1.3.0"],
+        "orthology": ["pyyaml>=5.4"],
+        "visualization": [
+            "matplotlib>=3.5.0",
+            "scipy>=1.7.0",
+            "seaborn>=0.11.0",
+            "scikit-learn>=1.0.0",
+            "intervaltree>=3.1.0",
+        ],
         "full": [
             "pysam>=0.19.0",
+            "pyyaml>=5.4",
             "parasail>=1.3.0",
             "matplotlib>=3.5.0",
             "scipy>=1.7.0",

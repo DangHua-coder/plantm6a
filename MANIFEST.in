@@ -8,3 +8,4 @@ recursive-include scripts *.py *.sh
 recursive-exclude * __pycache__
 recursive-exclude * *.pyc
 recursive-exclude * *.pyo
+recursive-include standalone_scripts *.py *.md
