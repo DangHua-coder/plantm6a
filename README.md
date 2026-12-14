@@ -1,8 +1,12 @@
 # PlantM6A
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25176183.svg)](https://doi.org/10.5281/zenodo.25176183)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](CHANGELOG.md)
+
 **PlantM6A** is a Python toolkit for RNA modification analysis in plant and comparative multi-species studies. It covers the complete analysis workflow from raw modification site files to statistics, motif characterization, metagene profiling, exon-junction enrichment, differential analysis, and cross-species conservation. Although originally developed for m6A, all analysis modules accept any RNA base modification that can be represented as a BED file.
 
-> Development status: alpha. Core APIs are stable for production use; interface details may still change before the 1.0 release.
+> Version 1.0.0 — stable release. Cite with DOI: [10.5281/zenodo.25176183](https://doi.org/10.5281/zenodo.25176183)
 
 ---
 
@@ -956,7 +960,22 @@ python -c "import plantm6a; from plantm6a.analysis import analyze; print('OK')"
 
 ## Citation
 
-If you use PlantM6A in a publication, please cite the associated paper or repository release. Citation information will be added here before the first stable release.
+If you use PlantM6A in a publication, please cite:
+
+> DangHua. (2026). PlantM6A: a toolkit for plant RNA modification analysis (v1.0.0). Zenodo. https://doi.org/10.5281/zenodo.25176183
+
+**BibTeX:**
+```bibtex
+@software{plantm6a_2026,
+  author    = {DangHua},
+  title     = {PlantM6A: a toolkit for plant RNA modification analysis},
+  version   = {1.0.0},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25176183},
+  url       = {https://doi.org/10.5281/zenodo.25176183}
+}
+```
 
 ---
 
