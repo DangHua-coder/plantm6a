@@ -10,7 +10,7 @@ with open("README.md", "r", encoding="utf-8") as fh:
 
 setup(
     name="plantm6a",
-    version="0.1.0",
+    version="1.0.0",
     author="DangHua",
     description="A toolkit for plant m6A RNA modification analysis",
     long_description=long_description,
@@ -22,7 +22,7 @@ setup(
     },
     packages=find_packages(),
     classifiers=[
-        "Development Status :: 3 - Alpha",
+        "Development Status :: 5 - Production/Stable",
         "Intended Audience :: Science/Research",
         "Topic :: Scientific/Engineering :: Bio-Informatics",
         "License :: OSI Approved :: MIT License",

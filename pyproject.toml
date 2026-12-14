@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plantm6a"
-version = "0.1.0"
+version = "1.0.0"
 description = "A toolkit for plant m6A RNA modification analysis"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "DangHua" }]
 requires-python = ">=3.8"
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
     "License :: OSI Approved :: MIT License",
